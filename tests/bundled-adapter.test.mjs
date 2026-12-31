@@ -331,7 +331,7 @@ for (const command of ["install", "uninstall"]) {
   });
 }
 
-test("a new configuration and post-replacement cleanup have distinct outcomes", (t) => {
+test("directory and partial writes fail without publishing a new configuration", (t) => {
   const { config, desktop, run } = fixture(t);
   rmSync(dirname(config), { recursive: true });
   run("install", { status: 1, fault: "directory", expectedError: writeError });
@@ -341,13 +341,85 @@ test("a new configuration and post-replacement cleanup have distinct outcomes", 
   assert.throws(() => readdirSync(join(desktop, "backups")), {
     code: "ENOENT",
   });
-  run("install", { status: 1, fault: "cleanup", expectedError: writeError });
-  assert.equal(run("detect").data.managedCount, 4);
-  assert.equal(run("install").data.changed, false);
-  run("uninstall", { status: 1, fault: "cleanup", expectedError: writeError });
-  assert.equal(run("detect").data.managedCount, 0);
-  assert.equal(run("uninstall").data.changed, false);
+  assert.deepEqual(readdirSync(dirname(config)), []);
 });
+
+for (const mode of ["install", "uninstall", "new"]) {
+  test(`${mode}: a successful rename never cleans up a missing temporary file`, (t) => {
+    const { config, desktop, run, save, load } = fixture(t);
+    const command = mode === "uninstall" ? "uninstall" : "install";
+    if (mode === "uninstall") {
+      run("install");
+      save({ ...original, ...load() });
+    } else if (mode === "install") {
+      save(original);
+    }
+    const before = mode === "new" ? undefined : readFileSync(config);
+    const backups = join(desktop, "backups", "config");
+    const result = run(command, { fault: "cleanup" });
+    assert.equal(result.ok, true);
+    assert.equal(result.data.changed, true);
+    assert.equal(run("detect").data.managedCount, mode === "uninstall" ? 0 : 4);
+    assert.deepEqual(readdirSync(dirname(config)), ["hooks.json"]);
+    assert.throws(() => readFileSync(join(desktop, "cleanup-attempted")), {
+      code: "ENOENT",
+    });
+    if (mode === "uninstall") {
+      assert.deepEqual(load(), original);
+    }
+    const after = readFileSync(config);
+    assert.equal(run(command, { fault: "cleanup" }).data.changed, false);
+    assert.deepEqual(readFileSync(config), after);
+    if (before) {
+      const names = readdirSync(backups);
+      assert.equal(names.length, 1);
+      assert.deepEqual(readFileSync(join(backups, names[0])), before);
+    } else {
+      assert.throws(() => readdirSync(backups), { code: "ENOENT" });
+    }
+  });
+}
+
+for (const fault of [
+  "replace+cleanup",
+  "temporary+cleanup",
+  "changed+cleanup",
+  "collision",
+]) {
+  test(`failed ${fault} preserves the first error, original and backup`, (t) => {
+    const { config, desktop, run, save } = fixture(t);
+    save(original);
+    const before = readFileSync(config);
+    const expectedError =
+      fault === "changed+cleanup"
+        ? { code: "CONFIG_CHANGED", message: "CONFIG_CHANGED" }
+        : writeError;
+    run("install", { status: 1, fault, expectedError });
+    assert.deepEqual(readFileSync(config), before);
+    const backups = join(desktop, "backups", "config");
+    const names = readdirSync(backups);
+    assert.equal(names.length, 1);
+    assert.deepEqual(readFileSync(join(backups, names[0])), before);
+    const leftovers = readdirSync(dirname(config)).filter((name) =>
+      name.endsWith(".tmp")
+    );
+    assert.equal(leftovers.length, 1);
+    const bytes = readFileSync(join(dirname(config), leftovers[0]), "utf8");
+    if (fault === "collision") {
+      assert.equal(bytes, "foreign");
+    } else {
+      assert.equal(
+        readFileSync(join(desktop, "cleanup-attempted"), "utf8"),
+        "yes"
+      );
+      if (fault === "temporary+cleanup") {
+        assert.equal(bytes, "partial");
+      } else {
+        assert.ok(JSON.parse(bytes)["ai-light"]);
+      }
+    }
+  });
+}
 
 test("generated shell commands deliver redacted events and neutral responses", async (t) => {
   const { desktop, fire, load, run } = fixture(t);

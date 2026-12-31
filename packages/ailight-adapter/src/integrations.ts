@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import {
   lstat,
   mkdir,
+  open,
   readFile,
   rename,
   rm,
@@ -364,19 +365,40 @@ async function persist(
       });
     });
   }
+  const content = `${JSON.stringify(next, null, 2)}\n`;
+  let ownsTemporary = false;
   try {
-    await save(() =>
-      writeFile(temporary, `${JSON.stringify(next, null, 2)}\n`, {
-        flag: "wx",
-        mode: 0o600,
-      })
-    );
+    if (tool === "antigravity") {
+      // Acquire ownership before writing. A collision never entitles us to
+      // remove another file, while even a partial write needs cleanup.
+      const file = await save(() => open(temporary, "wx", 0o600));
+      ownsTemporary = true;
+      await save(async () => {
+        try {
+          await file.writeFile(content);
+        } finally {
+          await file.close();
+        }
+      });
+    } else {
+      await writeFile(temporary, content, { flag: "wx", mode: 0o600 });
+    }
     if (!isDeepStrictEqual(current, await loadConfig(path, tool))) {
       throw new Error("CONFIG_CHANGED");
     }
     await save(() => rename(temporary, path));
+    ownsTemporary = false;
   } finally {
-    await save(() => rm(temporary, { force: true }));
+    if (tool !== "antigravity") {
+      await rm(temporary, { force: true });
+    } else if (ownsTemporary) {
+      // Only a pre-commit failure gets here. Keep its original public error.
+      try {
+        await rm(temporary, { force: true });
+      } catch {
+        // An inaccessible directory may leave our private temporary file behind.
+      }
+    }
   }
 }
 
