@@ -62,16 +62,16 @@ function fixture(t) {
     USERPROFILE: home,
   };
   const run = (command, options = {}) => {
+    const preload = options.delivery
+      ? "antigravity-delivery"
+      : "antigravity-file-fault";
     const result = spawnSync(
       process.execPath,
       [
-        ...(options.fault
+        ...(options.fault || options.delivery
           ? [
               "--import",
-              new URL(
-                "../tests/fixtures/antigravity-file-fault.mjs",
-                import.meta.url
-              ).href,
+              new URL(`../tests/fixtures/${preload}.mjs`, import.meta.url).href,
             ]
           : []),
         options.script ?? script,
@@ -82,9 +82,11 @@ function fixture(t) {
       {
         cwd: home,
         encoding: "utf8",
-        env: options.fault
-          ? { ...env, AILIGHT_TEST_FAULT: options.fault }
-          : env,
+        env: {
+          ...env,
+          AILIGHT_TEST_FAULT: options.fault,
+          AILIGHT_TEST_DELIVERY: options.delivery,
+        },
         input: options.input ?? "",
         timeout: 5000,
       }
@@ -436,7 +438,7 @@ test("generated shell commands deliver redacted events and neutral responses", a
     assert.equal(group[key][0].hooks[0].timeout, 2);
   }
   const received = [];
-  let acknowledged = 0;
+  let expected = 0;
   const server = createServer((request, response) => {
     let body = "";
     request.on("data", (chunk) => {
@@ -448,10 +450,7 @@ test("generated shell commands deliver redacted events and neutral responses", a
         body: JSON.parse(body),
         url: request.url,
       });
-      setTimeout(() => {
-        acknowledged += 1;
-        response.end("{}");
-      }, 35);
+      response.end("{}");
     });
   });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -492,7 +491,8 @@ test("generated shell commands deliver redacted events and neutral responses", a
       lastUserInput: secret,
       cwd: secret,
     });
-    assert.equal(acknowledged, received.length);
+    expected += 1;
+    assert.equal(received.length, expected);
     const message = received.at(-1);
     assert.equal(message?.body.state, state);
     assert.equal(message.auth, "Bearer isolated");
@@ -520,9 +520,80 @@ test("generated shell commands deliver redacted events and neutral responses", a
       hookEventName: "PreInvocation",
       invocationNum,
     });
+    expected += 1;
+    assert.equal(received.length, expected);
     assert.equal(received.at(-1).body.meta.sessionPolicy, "resume");
   }
-  assert.equal(acknowledged, cases.length + 6);
+  assert.equal(received.length, cases.length + 6);
+});
+
+const awaitedFetch = /\bawait\s+(?=fetch\s*\()/;
+const exchangeSteps = {
+  response: ["server-sent", "client-received"],
+  timeout: ["deadline-300", "client-aborted"],
+  late: ["deadline-300", "client-aborted"],
+  disconnect: ["connection-error"],
+  redirect: ["server-sent", "redirect-rejected"],
+};
+
+function replayDelivery(t, scenario, removeWait = false) {
+  const { desktop, run, script } = fixture(t);
+  writeFileSync(
+    join(desktop, "runtime.json"),
+    JSON.stringify({
+      protocol: { max: 1, min: 1 },
+      transport: { host: "127.0.0.1", port: 1, type: "http" },
+    })
+  );
+  if (removeWait) {
+    // Mutate only this test's disposable copy. Do not change the bundle.
+    const cli = readFileSync(script, "utf8");
+    const mutant = cli.replace(awaitedFetch, "");
+    assert.ok(mutant !== cli, "Expected an awaited fetch");
+    writeFileSync(script, mutant);
+  }
+  const input = JSON.stringify({
+    ...common,
+    hookEventName: "Stop",
+    fullyIdle: true,
+    terminationReason: "NO_TOOL_CALL",
+  });
+  assert.deepEqual(run("hook", { delivery: scenario, input }), {
+    decision: "stop",
+  });
+  const trace = JSON.parse(readFileSync(join(desktop, "trace.json"), "utf8"));
+  t.diagnostic(
+    `Controlled ${removeWait ? "without await" : scenario}: ${trace.join(" > ")}`
+  );
+  return trace;
+}
+
+function assertDeliveryOrder(scenario, trace) {
+  assert.deepEqual(trace, [
+    "armed-300",
+    "request",
+    "pending-299",
+    ...exchangeSteps[scenario],
+    "cleared",
+    "stdout",
+    ...(scenario === "late" ? ["server-sent-late"] : []),
+    "exit",
+  ]);
+}
+
+for (const scenario of Object.keys(exchangeSteps)) {
+  test(`embedded Hook waits for a single delivery: ${scenario}`, (t) => {
+    assertDeliveryOrder(scenario, replayDelivery(t, scenario));
+  });
+}
+
+test("the order check rejects a CLI that does not await fetch", (t) => {
+  const trace = replayDelivery(t, "response", true);
+  assert.ok(trace.includes("stdout") && trace.includes("client-received"));
+  assert.ok(trace.indexOf("stdout") < trace.indexOf("client-received"));
+  assert.throws(() => assertDeliveryOrder("response", trace), {
+    code: "ERR_ASSERTION",
+  });
 });
 
 test("the Hook does not follow redirects or hold up the agent on a stalled service", async (t) => {
