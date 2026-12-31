@@ -18,7 +18,7 @@ use tokio::sync::mpsc;
 use utoipa::{Modify, OpenApi, ToSchema};
 use utoipa_swagger_ui::SwaggerUi;
 
-use crate::arbiter::Arbiter;
+use crate::arbiter::{Arbiter, SessionPolicy};
 use crate::config::{DeviceTransport, DEFAULT_PORT, PORT_FALLBACK_ATTEMPTS};
 use crate::engine;
 use crate::protocol::OutputScene;
@@ -247,7 +247,7 @@ pub struct HookRequest {
         pattern = "^[A-Za-z0-9_-]+$"
     )]
     pub state: String,
-    /// 调用方会话标识，仅用于追踪和展示。
+    /// 调用方会话标识。显式使用 meta.sessionPolicy 时也用于校验归属。
     #[schema(example = "task-001")]
     #[serde(default)]
     pub session: Option<String>,
@@ -255,7 +255,7 @@ pub struct HookRequest {
     #[schema(example = 1724040000000_u64, minimum = 0)]
     #[serde(default)]
     pub ts: Option<u64>,
-    /// 任意 JSON 对象形式的透传元数据，不参与状态仲裁。
+    /// 可选元数据。sessionPolicy 为 claim 时交接会话，current 时仅更新当前来源和会话。
     #[schema(value_type = Object, example = json!({"detail": "running tests", "progress": 60}))]
     #[serde(default)]
     pub meta: Option<serde_json::Map<String, serde_json::Value>>,
@@ -445,13 +445,24 @@ async fn hook_handler(
     }
 
     // 仲裁 + 编译 + 入出站队列（engine 后台任务下发）
-    let applied = engine::process_event_with_signal(
+    let policy = match req
+        .meta
+        .as_ref()
+        .and_then(|meta| meta.get("sessionPolicy"))
+        .and_then(|value| value.as_str())
+    {
+        Some("claim") => SessionPolicy::Claim,
+        Some("current") => SessionPolicy::Current,
+        _ => SessionPolicy::Latest,
+    };
+    let applied = engine::process_scoped_event(
         &state,
         &req.source,
         &req.state,
         req.session.as_deref(),
         req.ts,
         Some(&signal_id),
+        policy,
     )
     .map_err(|e| {
         tracing::error!(event = "hook_signal_failed", %signal_id, error = %e, "Hook 信号处理失败");
@@ -649,6 +660,63 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn scoped_hooks_keep_ownership_across_turns_and_compile_the_default_theme() {
+        let now = Arc::new(AtomicU64::new(1000));
+        let clock = now.clone();
+        let shared = SharedState::new("test", move || clock.load(Ordering::Relaxed));
+        *shared.theme.write().unwrap() = crate::theme::load_builtin("default");
+        *shared.token.write().unwrap() = Some("isolated".into());
+        let mut scenes = shared.outbound_rx();
+        let app = router(shared.clone());
+        for (session, policy, state, applied) in [
+            ("A", "current", "SUCCESS", false),
+            ("A", "claim", "WORKING", true),
+            ("A", "claim", "WORKING", false),
+            ("B", "claim", "WORKING", true),
+            ("A", "current", "WAITING", false),
+            ("A", "current", "SUCCESS", false),
+            ("A", "current", "ERROR", false),
+            ("B", "current", "WAITING", true),
+            ("A", "current", "IDLE", false),
+            ("B", "current", "WORKING", true),
+            ("B", "current", "SUCCESS", true),
+        ] {
+            let body = serde_json::json!({
+                "source": "antigravity", "event": "state_change", "session": session,
+                "state": state, "meta": { "sessionPolicy": policy }
+            });
+            let (status, response) =
+                post_json(&app, "/hook", &body.to_string(), Some("isolated")).await;
+            assert_eq!(status, HttpStatus::OK);
+            assert_eq!(response["applied"], applied);
+            if applied {
+                let outbound = scenes.try_recv().unwrap();
+                assert_eq!(outbound.state, state);
+                assert_eq!(outbound.scene, engine::compile_current(&shared).unwrap());
+                assert_eq!(
+                    shared.arbiter.read().unwrap().current().session.as_deref(),
+                    Some(session)
+                );
+            }
+            assert!(scenes.try_recv().is_err());
+        }
+        now.store(5999, Ordering::Relaxed);
+        assert!(shared.tick().is_none());
+        now.store(6000, Ordering::Relaxed);
+        assert_eq!(shared.tick().unwrap().state, "WAITING");
+        assert_eq!(scenes.try_recv().unwrap().state, "WAITING");
+
+        // 另一工具已接管，迟到的 Stop 不能熄灭它。新一轮 PreInvocation 可再次接管。
+        assert!(engine::process_event(&shared, "codex", "WORKING", Some("B"), None).unwrap());
+        let stop = r#"{"source":"antigravity","event":"state_change","state":"IDLE","session":"B","meta":{"sessionPolicy":"current"}}"#;
+        let (_, result) = post_json(&app, "/hook", stop, Some("isolated")).await;
+        assert_eq!(result["applied"], false);
+        let next = r#"{"source":"antigravity","event":"state_change","state":"WORKING","session":"B","meta":{"sessionPolicy":"claim"}}"#;
+        let (_, result) = post_json(&app, "/hook", next, Some("isolated")).await;
+        assert_eq!(result["applied"], true);
+    }
+
+    #[tokio::test]
     async fn hook_rejects_bad_requests() {
         let app = router(test_state());
         // 坏事件类型
@@ -777,6 +845,10 @@ mod tests {
             .is_some_and(|value| !value.is_empty()));
         assert_eq!(hook["properties"]["source"]["pattern"], "^[A-Za-z0-9_-]+$");
         assert_eq!(hook["properties"]["source"]["maxLength"], 64);
+        assert!(hook["properties"]["meta"]["description"]
+            .as_str()
+            .unwrap()
+            .contains("sessionPolicy"));
 
         let service = &spec["components"]["schemas"]["ServiceSnapshot"];
         assert!(service["properties"].get("tokenEnabled").is_some());

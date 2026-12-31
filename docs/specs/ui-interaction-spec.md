@@ -2,8 +2,8 @@
 
 | 项目 | 内容 |
 |---|---|
-| 文档版本 | V1.51 |
-| 文档状态 | 生效。含 USB 运行状态与故障反馈（2026-11-21） |
+| 文档版本 | V1.52 |
+| 文档状态 | 生效。含 Google Antigravity 接入（2026-12-31） |
 | 范围 | L5 展示层**组件级**行为契约（中粒度） |
 | 上游 | [ui-design.md](./ui-design.md) / [ui-interactions.md](./ui-interactions.md) / [ipc-contract.md](./ipc-contract.md) / [theme-format.md](./theme-format.md) / 蓝牙硬件 V0.4 |
 | 下游 | `ui-ux-pro-max` 技能 / 前端组件开发 |
@@ -119,7 +119,7 @@ L6 状态层        每个 L4/L5 组件的 8 个视觉态
 |---|---|---|
 | Dashboard | `StatusHero` / `DeviceCard` / `ThemeCard` | 3 |
 | Devices | `ScanProgress` / `ScanResultList` / `DeviceDetailCard` / `FaultAlert` | 4 |
-| Integrations | `IntegrationCard` × 5 / `HelpFooter` | 6 |
+| Integrations | `IntegrationCard` × 6 / `HelpFooter` | 7 |
 | Themes | `ThemeGrid` / `ThemeDetailPanel` / `ImportThemeDialog` / `DeleteThemeDialog` / `ThemeEditorDialog` | 5 |
 | Preview | `StandardStateButtonGroup` / `CustomStateInput` / `CustomStateQuickList` / `ResetOutputsButton` | 4 |
 | Settings | `SettingGroup` × N（外观 / 设备 / 主题 / 系统） | 4 |
@@ -442,7 +442,7 @@ StartupInitialConnect
 
 状态切换通过 `business-state-changed` 同步到 SceneLightPreview、StatusHero 和托盘（§3.1）。
 
-Rust 管理驻留计时，并将到期后的场景通过同一出站队列下发给设备。`SUCCESS` 到期时保留来源和会话，进入持续等待。新输入进入 `WORKING`，关闭会话进入 `IDLE`。新状态接管后，旧的驻留计时随即失效。
+Rust 管理驻留计时，并将到期后的场景通过同一出站队列下发给设备。`SUCCESS` 到期时保留来源和会话，进入持续等待。新输入进入 `WORKING`。有会话关闭事件的客户端可回到 `IDLE`。Antigravity 没有独立关闭事件，其配对回调只更新当前来源和会话（KAD-24）。新状态接管后，旧的驻留计时随即失效。
 
 ### 5.4 主题编辑器模式
 
@@ -684,7 +684,7 @@ Dashboard 主题卡 + Themes 页主题网格卡：3 灯条色块缩略 + 主题�
 ### 6.5 `IntegrationCard`
 
 **6.5.1 用途**
-Integrations 页的官方 Adapter 卡（Claude Code / Codex / Qoder / TraeCode / WorkBuddy）。
+Integrations 页的官方 Adapter 卡（Google Antigravity / Claude Code / Codex / Qoder / TraeCode / WorkBuddy）。
 
 **6.5.2 对外契约**
 
@@ -703,8 +703,10 @@ Integrations 页的官方 Adapter 卡（Claude Code / Codex / Qoder / TraeCode /
 | 态 | 触发条件 | 视觉 | 可交互 |
 |---|---|---|---|
 | `connected` | Adapter 托管条目完整 | success tag「配置已写入」+ 断开按钮 + 下一步引导 | hover |
-| `manual-step` | Codex / TraeCode 配置已写入但仍需客户端操作 | warning 语义引导卡 + 编号步骤 | hover |
+| `manual-step` | Antigravity / Codex / TraeCode 写入后引导检查或放行 | warning 语义引导卡 + 编号步骤 | hover |
 | `ready-to-verify` | Claude Code / Qoder / WorkBuddy 配置已写入 | success 语义引导卡 + 真实任务验证步骤 | hover |
+| `hook-disabled` | Antigravity 定义已停用 | 「已停用」与启用提示，仍可断开 | hover |
+| `needs-update` | Antigravity 有旧路径或部分托管条目 | 「待更新」并可更新配置或断开 | hover |
 | `unconnected` | 未安装或托管条目不完整 | warn tag「未配置」+ 主按钮「连接」 | hover |
 | `loading` | 连接/断开执行中 | button loading | 禁止重复触发 |
 | `error` | 管理命令失败 | 状态保持原值 + 含恢复方向的 Toast | hover |
@@ -717,7 +719,8 @@ Integrations 页的官方 Adapter 卡（Claude Code / Codex / Qoder / TraeCode /
 | `update_config` | (none) | — |
 
 **6.5.5 边界条件**
-- Adapter 未安装或版本不兼容时，[连接] 先进入内联安装/升级确认态，用户确认后由后端经已解析工具链（Node + npm-cli.js）安装明确兼容版本；失败 Toast 展示脱敏 stderr 摘要。
+- Antigravity 使用随应用提供的 Adapter，复用 Node 和 npm 检测，无全局安装提示。写入后引导检查 `ai-light`、发起本地任务并在同一会话追问。禁用状态或旧路径不得误报为配置已写入。
+- 对使用外部 Adapter 的工具，Adapter 未安装或版本不兼容时，[连接] 先进入内联安装/升级确认态，用户确认后由后端经已解析工具链（Node + npm-cli.js）安装明确兼容版本；失败 Toast 展示脱敏 stderr 摘要。
 - Node/npm 未就绪时连接直接停止，由 RuntimeEnvironmentCard 恢复卡承接（不再把错误吞成「未连接」）。
 - 配置解析失败时不写文件，Toast 明确要求先修复原配置。
 - [断开] 只移除 AI-Light 标记的托管条目，其他 Hook 保持不变；Adapter 不可用时返回 `ADAPTER_NOT_FOUND`（needs_repair 语义）。
@@ -937,13 +940,13 @@ Integrations 页顶部的运行环境卡（Node.js / npm / Adapter 工具链状�
 ┌─────────────────────────┐
 │ 标题 + 描述              │
 ├─────────────────────────┤
-│ IntegrationCard × 5    │
+│ IntegrationCard × 6    │
 ├─────────────────────────┤
 │     HelpFooter          │ "这些配置在做什么？" 解释卡
 └─────────────────────────┘
 ```
 
-**联动**：5 个 IntegrationCard 完全独立；HelpFooter 纯静态。
+六张 IntegrationCard 分别管理各自的配置。HelpFooter 只展示说明。
 
 ---
 
@@ -1930,6 +1933,7 @@ Toast 组件（Sonner）自带 lifecycle 管理：
 
 | 版本 | 日期 | 变更 |
 |---|---|---|
+| V1.52 | 2026-12-31 | 对齐报告。§2.2、§5.3、§6.5、§7.4 对齐会话归属和第六张接入卡。已核对 §3 与 IPC §5 的事件、§4.1 与 IPC §4 的错误码、§4.2 与蓝牙 V0.4 §3.6 的结果码、§6 至 §8 的主题字段，以及 ADR 和 KAD 引用。 |
 | V1.51 | 2026-11-21 | 对齐报告。§3.2、§3.4、§4.3.1、§6.3、§7.2 和 §8.18 同步 USB 故障、蜂鸣读回和独立发现。已核对 §3 IPC 事件、§4.1 错误码、§4.2 蓝牙结果码、§6～§8 主题字段和 ADR/KAD 引用。 |
 | V1.50 | 2026-11-21 | 对齐报告。§3.2、§4.1、§4.3.1、§5.2、§6.3 和 §7.2 同步 USB 快照、连接、状态读回及设备列表。核对 §3 IPC 事件、§4.1 错误码、§4.2 蓝牙结果码、§6～§8 主题字段和 ADR/KAD 引用。 |
 | V1.49 | 2026-11-21 | 对齐报告。§3.2 补齐启动恢复的 IPC 字段及原因值。§4.3 校准蓝牙握手已实现步骤和手动连接失败反馈，§5.2 和 §6.3 补齐等待设备的展示条件。已核对 §3 IPC 事件、§4.1 错误码、§4.2 蓝牙结果码、§6～§8 主题字段及 ADR/KAD 引用。 |

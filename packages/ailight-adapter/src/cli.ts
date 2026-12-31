@@ -11,14 +11,23 @@ import {
   shouldSuppressCodexHook,
 } from "./runtime.js";
 
-const packageVersion = (
-  JSON.parse(
-    readFileSync(new URL("../package.json", import.meta.url), "utf8")
-  ) as { version: string }
-).version;
+// The desktop ships a single .mjs without the npm package tree.
+declare const __AILIGHT_ADAPTER_VERSION__: string | undefined;
+
+function packageVersion() {
+  if (typeof __AILIGHT_ADAPTER_VERSION__ === "string") {
+    return __AILIGHT_ADAPTER_VERSION__;
+  }
+  return (
+    JSON.parse(
+      readFileSync(new URL("../package.json", import.meta.url), "utf8")
+    ) as { version: string }
+  ).version;
+}
 
 function isTool(value: string | undefined): value is ToolId {
   return (
+    value === "antigravity" ||
     value === "claude-code" ||
     value === "codex" ||
     value === "qoder" ||
@@ -33,10 +42,12 @@ async function stdinJson() {
   for await (const chunk of process.stdin) {
     const buffer = Buffer.from(chunk);
     size += buffer.length;
-    if (size > 1024 * 1024) {
-      throw new Error("INPUT_TOO_LARGE");
+    if (size <= 1024 * 1024) {
+      chunks.push(buffer);
     }
-    chunks.push(buffer);
+  }
+  if (size > 1024 * 1024) {
+    throw new Error("INPUT_TOO_LARGE");
   }
   return JSON.parse(Buffer.concat(chunks).toString("utf8")) as unknown;
 }
@@ -49,12 +60,16 @@ async function main() {
   const [command, toolArg, ...options] = process.argv.slice(2);
   const dryRun = options.includes("--dry-run");
   if (command === "version") {
-    output({ name: "@ai-light/adapter", version: packageVersion });
+    output({ name: "@ai-light/adapter", version: packageVersion() });
     return;
   }
   if (command === "doctor") {
-    const runtime = await readRuntime();
-    output({ home: aiLightHome(), node: process.execPath, runtime });
+    const { protocol, transport } = await readRuntime();
+    output({
+      home: aiLightHome(),
+      node: process.execPath,
+      runtime: { protocol, transport },
+    });
     return;
   }
   if (!isTool(toolArg)) {
@@ -62,6 +77,14 @@ async function main() {
   }
   if (command === "hook" || command === "translate") {
     const payload = await stdinJson();
+    clearTimeout(inputTimeout);
+    if (
+      nativeHook &&
+      (payload as { hookEventName?: unknown } | null)?.hookEventName === "Stop"
+    ) {
+      // Stop requires a string decision. Only "continue" would start another loop.
+      nativeResponse = '{"decision":"stop"}';
+    }
     if (
       command === "hook" &&
       toolArg === "codex" &&
@@ -80,7 +103,7 @@ async function main() {
     return;
   }
   if (command === "detect") {
-    output(await detect(toolArg));
+    output(await detect(toolArg, fileURLToPath(import.meta.url)));
     return;
   }
   const cliScript = fileURLToPath(import.meta.url);
@@ -95,14 +118,34 @@ async function main() {
   throw new Error("COMMAND_NOT_SUPPORTED");
 }
 
-main().catch((error: unknown) => {
-  if (process.argv[2] === "hook") {
-    process.exitCode = 0;
-    return;
-  }
-  const message = error instanceof Error ? error.message : "INTERNAL_ERROR";
-  process.stdout.write(
-    `${JSON.stringify({ error: { code: message, message }, ok: false })}\n`
-  );
-  process.exitCode = 1;
-});
+let nativeResponse = "{}";
+const nativeHook =
+  process.argv[2] === "hook" && process.argv[3] === "antigravity";
+const inputTimeout = nativeHook
+  ? setTimeout(
+      () => process.stdin.destroy(new Error("INPUT_TIMEOUT")),
+      1000
+    ).unref()
+  : undefined;
+
+main()
+  .catch((error: unknown) => {
+    if (process.argv[2] === "hook") {
+      process.exitCode = 0;
+      return;
+    }
+    const message =
+      error instanceof Error && !(error instanceof SyntaxError)
+        ? error.message
+        : "INVALID_INPUT";
+    process.stdout.write(
+      `${JSON.stringify({ error: { code: message, message }, ok: false })}\n`
+    );
+    process.exitCode = 1;
+  })
+  .finally(() => {
+    clearTimeout(inputTimeout);
+    if (nativeHook) {
+      process.stdout.write(`${nativeResponse}\n`);
+    }
+  });

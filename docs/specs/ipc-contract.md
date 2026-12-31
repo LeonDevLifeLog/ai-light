@@ -106,13 +106,15 @@
 |---|---|---|---|---|
 | `get_config()` | — | Config（§3） | — | P1 |
 | `update_config(patch)` | patch: Partial\<Config> | 更新后完整 Config | `BAD_REQUEST` / `AUTOSTART_FAILED` | P1 |
-| `get_integration_status(tool)` | `claude-code \| codex \| qoder \| trae \| workbuddy` | Adapter 托管状态 | `BAD_REQUEST` / `ADAPTER_*` / `NODE_*` / `NPM_NOT_FOUND` / `TOOLCHAIN_*` | P1 |
-| `install_integration(tool)` | `claude-code \| codex \| qoder \| trae \| workbuddy` | 写入结果 | `BAD_REQUEST` / `ADAPTER_*` / `NODE_*` / `NPM_NOT_FOUND` / `TOOLCHAIN_*` / `EXECUTABLE_TIMEOUT` | P1 |
-| `uninstall_integration(tool)` | `claude-code \| codex \| qoder \| trae \| workbuddy` | 写入结果 | `BAD_REQUEST` / `ADAPTER_*` / `TOOLCHAIN_*` | P1 |
+| `get_integration_status(tool)` | `antigravity \| claude-code \| codex \| qoder \| trae \| workbuddy` | Adapter 托管状态 | `BAD_REQUEST` / `ADAPTER_*` / `NODE_*` / `NPM_NOT_FOUND` / `TOOLCHAIN_*` | P1 |
+| `install_integration(tool)` | `antigravity \| claude-code \| codex \| qoder \| trae \| workbuddy` | 写入结果 | `BAD_REQUEST` / `ADAPTER_*` / `NODE_*` / `NPM_NOT_FOUND` / `TOOLCHAIN_*` / `EXECUTABLE_TIMEOUT` | P1 |
+| `uninstall_integration(tool)` | `antigravity \| claude-code \| codex \| qoder \| trae \| workbuddy` | 写入结果 | `BAD_REQUEST` / `ADAPTER_*` / `TOOLCHAIN_*` | P1 |
 
 **`update_config` 允许字段**：`token` / `autostart` / `badgeOrientation` / `themeMode`。`portPreference` 为遗留兼容字段，不再接受用户 patch；Hook Server 固定优先 25679 并自动退避，实际地址通过 `~/.ailight/runtime.json` 提供给 Adapter（KAD-11）。`autostart` 采用"先 OS 后 config"：OS 登录项操作成功才写缓存，失败返回 `AUTOSTART_FAILED` 且 config 不变（KAD-09）。`rememberedDevice` 由连接流程管理，不接受用户 patch。仲裁固定为最近活动优先，不属于配置（ADR-0005 / KAD-13）。
 
 **接入域与工具链（ADR-0006）**：`get_integration_status` / `install_integration` / `uninstall_integration` 全部经由 ToolchainService 解析的同一份工具链执行（稳定入口 `node + adapter cli.js`，不依赖 PATH 与 `.cmd` shim）。`get_integration_status` 为只读查询可用缓存；Adapter 缺失时返回结构化未连接状态 `{ connected: false, reason: "adapter_missing", toolchainState, toolchainSummary }` 而非错误。成功响应保留主配置 `path`，并可通过 `paths` 返回全部受管配置路径（Qoder 国际版与国内版并存时为两项）。`install_integration` 强制复验；Adapter 缺失时用已选 Node + npm CLI 安装明确兼容版本（不装 `latest`），安装后重新解析。`uninstall_integration` 在 Adapter 不可用时返回 `ADAPTER_NOT_FOUND`（needs_repair 语义），不得误删其他 Hook。
+
+**Antigravity（KAD-24）**。三个接入命令使用同一工具链中的 Node 和内置 `cli.mjs`，不调用 npm 安装。检测可刷新 AI-Light 私有脚本缓存，不写 Antigravity 的配置。`managedCount` 表示本次识别的托管处理器数。停用时返回 `connected: false` 和 `reason: "disabled"`，命令或路径需更新时仍可断开。无效配置和同名冲突沿用 `ADAPTER_COMMAND_FAILED`。
 
 ### 2.6 工具链域（ADR-0006）
 

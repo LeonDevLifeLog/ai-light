@@ -910,12 +910,14 @@ pre,
 }
 .integration-card__heading {
   display: flex;
+  flex-wrap: wrap;
   gap: 16px;
   align-items: flex-start;
   justify-content: space-between;
 }
 .integration-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
   align-items: center;
 }
@@ -924,6 +926,7 @@ pre,
   margin-top: 3px;
   font-size: 11px;
   color: var(--text-tertiary);
+  overflow-wrap: anywhere;
 }
 .integration-card__main > p {
   margin-top: 8px;

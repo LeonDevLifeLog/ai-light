@@ -104,6 +104,7 @@ export async function deliver(event: NormalizedEvent) {
           "Content-Type": "application/json",
         },
         method: "POST",
+        redirect: "error",
         signal: controller.signal,
       }
     );
