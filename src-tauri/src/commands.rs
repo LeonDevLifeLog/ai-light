@@ -169,7 +169,7 @@ pub async fn resolve_update_download_url(download_url: String) -> CmdResult<Stri
 fn valid_integration_tool(tool: &str) -> bool {
     matches!(
         tool,
-        "claude-code" | "codex" | "qoder" | "trae" | "workbuddy"
+        "antigravity" | "claude-code" | "codex" | "qoder" | "trae" | "workbuddy"
     )
 }
 
@@ -249,6 +249,33 @@ fn dev_output_to_value(stdout: &[u8], exit_code: Option<i32>) -> CmdResult<serde
             .pointer("/error/message")
             .and_then(|item| item.as_str())
             .unwrap_or("Adapter 命令执行失败");
+        let message = match message {
+            "ANTIGRAVITY_NAME_CONFLICT" => {
+                "已存在名为 ai-light 的其他 Hook，请保留原设置并先检查名称冲突"
+            }
+            "CONFIG_PARSE_FAILED" => "无法解析 Hook 配置，请先检查原文件的 JSON 格式",
+            "CONFIG_CHANGED" => "Hook 配置刚被其他程序修改，请重新检查后再试",
+            "CONFIG_NOT_REGULAR_FILE" => "Hook 配置不是普通文件，请检查链接或文件类型",
+            other => other,
+        };
+        if let Some(code) = value
+            .pointer("/error/code")
+            .and_then(|item| item.as_str())
+            .filter(|code| {
+                matches!(
+                    *code,
+                    "ANTIGRAVITY_CONFIG_UNSAFE_TO_REWRITE"
+                        | "ANTIGRAVITY_BACKUP_FAILED"
+                        | "ANTIGRAVITY_CONFIG_WRITE_FAILED"
+                )
+            })
+        {
+            return Err(err_with_details(
+                "ADAPTER_COMMAND_FAILED",
+                message,
+                serde_json::json!({"adapterCode": code}),
+            ));
+        }
         return Err(err("ADAPTER_COMMAND_FAILED", message));
     }
     Ok(value
@@ -300,7 +327,7 @@ pub async fn get_integration_status(app: AppHandle, tool: String) -> CmdResult<s
     let service = &app.state::<AppState>().toolchain;
     // 只读查询：可用进程内缓存（设计方案 §11）；Adapter 缺失时返回结构化未连接状态（§7）
     let chain = service
-        .resolved_for_write(false)
+        .for_integration(&tool, false)
         .await
         .map_err(map_toolchain_error)?;
     let Some(_) = chain.adapter.as_ref() else {
@@ -325,11 +352,11 @@ pub async fn install_integration(app: AppHandle, tool: String) -> CmdResult<serd
     let service = &app.state::<AppState>().toolchain;
     // 写操作：强制复验（设计方案 §6.1 / §11）
     let chain = service
-        .resolved_for_write(false)
+        .for_integration(&tool, false)
         .await
         .map_err(map_toolchain_error)?;
     // Adapter 缺失：用已选 Node + npm CLI 安装后重新解析（设计方案 §7 / §9.1）
-    let chain = if chain.adapter.is_none() {
+    let chain = if tool != "antigravity" && chain.adapter.is_none() {
         service
             .install_adapter()
             .await
@@ -348,7 +375,7 @@ pub async fn uninstall_integration(app: AppHandle, tool: String) -> CmdResult<se
     let service = &app.state::<AppState>().toolchain;
     // 工具链损坏（Adapter 不可用）→ needs_repair 语义，不得误删其他 Hook（设计方案 §7）
     let chain = service
-        .resolved_for_write(true)
+        .for_integration(&tool, true)
         .await
         .map_err(|error| match error {
             ToolchainError::Resolution(status) if status.state == states::ADAPTER_MISSING => err(
@@ -1557,7 +1584,25 @@ mod tests {
     use super::{prepare_theme_export, valid_integration_tool, valid_theme_name};
 
     #[test]
+    fn antigravity_configuration_errors_retain_their_public_stage() {
+        for code in [
+            "ANTIGRAVITY_CONFIG_UNSAFE_TO_REWRITE",
+            "ANTIGRAVITY_BACKUP_FAILED",
+            "ANTIGRAVITY_CONFIG_WRITE_FAILED",
+        ] {
+            let output =
+                serde_json::json!({"ok":false,"error":{"code":code,"message":"配置操作失败"}});
+            let error =
+                super::dev_output_to_value(output.to_string().as_bytes(), Some(1)).unwrap_err();
+            assert_eq!(error.code, "ADAPTER_COMMAND_FAILED");
+            assert_eq!(error.message, "配置操作失败");
+            assert_eq!(error.details.unwrap()["adapterCode"], code);
+        }
+    }
+
+    #[test]
     fn integration_tool_allowlist_includes_supported_tools() {
+        assert!(valid_integration_tool("antigravity"));
         assert!(valid_integration_tool("qoder"));
         assert!(valid_integration_tool("trae"));
         assert!(!valid_integration_tool("unknown"));

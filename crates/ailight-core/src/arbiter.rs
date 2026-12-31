@@ -74,6 +74,17 @@ pub enum ApplyOutcome {
     NoChange(BusinessState),
 }
 
+/// 可选的会话归属。默认保持最近活动优先。成对事件可在同一把锁内
+/// 交接会话或校验会话，避免旧回合的收尾覆盖另一个正在工作的会话。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SessionPolicy {
+    Latest,
+    Claim,
+    /// 首次接入可在无主时开始工作，已有归属时不得抢占。
+    Resume,
+    Current,
+}
+
 #[derive(Debug)]
 pub struct Arbiter {
     current: BusinessState,
@@ -98,13 +109,38 @@ impl Arbiter {
     /// `hold_ms`：本次事件进入终态时的驻留时长（0 = 驻留到下一事件；None = 按主题默认 0）。
     /// 返回是否生效（applied 对账，hook-api §3.2）。
     pub fn apply(&mut self, ev: &HookEvent, hold_ms: Option<u64>, now_ms: u64) -> ApplyOutcome {
+        self.apply_with_policy(ev, hold_ms, now_ms, SessionPolicy::Latest)
+    }
+
+    pub fn apply_with_policy(
+        &mut self,
+        ev: &HookEvent,
+        hold_ms: Option<u64>,
+        now_ms: u64,
+        policy: SessionPolicy,
+    ) -> ApplyOutcome {
         self.event_count += 1;
+        let same_source = self.current.source.as_deref() == Some(ev.source.as_str());
+        let same_session = same_source && self.current.session == ev.session;
+        let permitted = match policy {
+            SessionPolicy::Latest | SessionPolicy::Claim => true,
+            SessionPolicy::Resume => {
+                same_session || (self.current.source.is_none() && ev.state == ST_WORKING)
+            }
+            SessionPolicy::Current => same_session,
+        };
+        if !permitted
+            || (policy != SessionPolicy::Latest && ev.session.as_deref().is_none_or(str::is_empty))
+        {
+            return ApplyOutcome::NoChange(self.current.clone());
+        }
         let hold = hold_ms.unwrap_or(0);
         let hold_until = (hold > 0).then(|| now_ms.saturating_add(hold));
 
-        // 相同 source + state 且未驻留中 → 幂等不重复（hook-api §3.2）
+        // 显式交接时，即使灯效相同也要更新归属。原有工具仍按 source + state 幂等。
         if self.current.state == ev.state
-            && self.current.source.as_deref() == Some(ev.source.as_str())
+            && same_source
+            && (policy != SessionPolicy::Claim || same_session)
         {
             return ApplyOutcome::NoChange(self.current.clone());
         }

@@ -1,10 +1,12 @@
 # AI-Light
 
-AI-Light 是一款面向 macOS、Windows 和 Linux 的智能体状态灯客户端。它接收 Claude Code、Codex、Qoder 等 AI 编程工具的任务事件，将 `WORKING`、`WAITING`、`SUCCESS`、`ERROR` 等状态实时转换为蓝牙或 USB HID 状态灯的灯效与提示音。USB 构建配置和联调方法见[设备管理](docs/user-guide/devices.md#开发板联调)。
+AI-Light 是一款面向 macOS、Windows 和 Linux 的智能体状态灯客户端。它接收 Google Antigravity、Claude Code、Codex、Qoder 等 AI 编程工具的任务事件，将 `WORKING`、`WAITING`、`SUCCESS`、`ERROR` 等状态实时转换为蓝牙或 USB HID 状态灯的灯效与提示音。USB 构建配置和联调方法见[设备管理](docs/user-guide/devices.md#开发板联调)。
 
 应用本地运行，不需要云端中转。接入工具只需调用一个回环地址 HTTP API；灯效策略由可分享的 JSON 主题定义。
 
 日常安装、连接、状态识别和主题管理请见 [AI-Light 用户手册](./docs/user-guide.md)。
+
+**0.7.0 新增 [Google Antigravity 接入](./docs/user-guide/antigravity.md)**。本机 App、CLI 和 IDE 共用设置。安装 Node.js 20+ 和 npm 后，在「接入」点「连接」即可使用内置组件。文档包含多轮验证步骤、事件边界和回退方法。
 
 ## 核心能力
 

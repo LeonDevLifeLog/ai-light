@@ -109,6 +109,13 @@ pub fn run() {
                 });
             }
 
+            if toolchain::bundled::refresh_existing().is_err() {
+                tracing::warn!(
+                    event = "bundled_adapter_refresh_failed",
+                    "内置接入组件更新失败，请在接入页重新检测"
+                );
+            }
+
             // 配置加载（KAD-04）
             let legacy_config_dir = app.path().app_config_dir()?;
             storage::migrate_legacy_config(&legacy_config_dir).map_err(std::io::Error::other)?;

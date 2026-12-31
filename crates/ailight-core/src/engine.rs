@@ -10,7 +10,7 @@
 
 use std::sync::Arc;
 
-use crate::arbiter::{ApplyOutcome, HookEvent, ST_IDLE};
+use crate::arbiter::{ApplyOutcome, HookEvent, SessionPolicy, ST_IDLE};
 use crate::device::SceneOutput;
 use crate::hook_server::{OutboundScene, SharedState};
 use crate::protocol::{self, OutputScene};
@@ -63,6 +63,26 @@ pub fn process_event_with_signal(
     ts: Option<u64>,
     signal_id: Option<&str>,
 ) -> Result<bool, EngineError> {
+    process_scoped_event(
+        shared,
+        source,
+        state,
+        session,
+        ts,
+        signal_id,
+        SessionPolicy::Latest,
+    )
+}
+
+pub(crate) fn process_scoped_event(
+    shared: &SharedState,
+    source: &str,
+    state: &str,
+    session: Option<&str>,
+    ts: Option<u64>,
+    signal_id: Option<&str>,
+    policy: SessionPolicy,
+) -> Result<bool, EngineError> {
     let signal_id = signal_id
         .map(String::from)
         .unwrap_or_else(|| shared.next_signal_id());
@@ -89,7 +109,7 @@ pub fn process_event_with_signal(
         ts_ms: ts.unwrap_or(now),
     };
     let previous = arbiter.current().state.clone();
-    if let ApplyOutcome::Applied(current) = arbiter.apply(&ev, hold_ms, now) {
+    if let ApplyOutcome::Applied(current) = arbiter.apply_with_policy(&ev, hold_ms, now, policy) {
         tracing::info!(
             event = "business_state_transition",
             %signal_id,

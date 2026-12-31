@@ -26,10 +26,9 @@ import {
   type IntegrationStatus,
   type ToolchainStatus,
   type ToolchainToolKind,
+  type IntegrationTool as ToolId,
 } from "@/lib/ailight";
 import { runAsync } from "@/lib/utils";
-
-type ToolId = "claude-code" | "codex" | "qoder" | "trae" | "workbuddy";
 
 interface Integration {
   accent: string;
@@ -77,6 +76,25 @@ const integrations: Integration[] = [
       title: "还差一步：信任 Hook",
     },
     source: "X",
+  },
+  {
+    accent: "blue",
+    description:
+      "内置接入组件，同步工作、提问、完成、取消和错误。支持本机 App、CLI 和 IDE。",
+    id: "antigravity",
+    name: "Google Antigravity",
+    nextStep: {
+      detail:
+        "三端共用全局 Hook。只在 ask_question 提问时提示等待，普通授权弹窗没有独立事件。",
+      manual: true,
+      steps: [
+        "确认 ai-light 已启用。CLI 输入 /hooks，IDE 打开「… → Customizations → Hooks」",
+        "重新打开客户端，发起一次低风险任务，观察工作状态和完成提示",
+        "在同一会话再提一个问题，确认状态重新变为工作中",
+      ],
+      title: "检查 Hook 是否生效",
+    },
+    source: "A",
   },
   {
     accent: "blue",
@@ -139,6 +157,28 @@ function connectButtonLabel(
   return upgradePending ? "确认并升级" : "确认并安装";
 }
 
+function integrationState(id: ToolId, status?: IntegrationStatus) {
+  const connected = status?.connected ?? false;
+  const disabledHook = status?.reason === "disabled";
+  const managed = id === "antigravity" && (status?.managedCount ?? 0) > 0;
+  const needsUpdate = managed && !connected && !disabledHook;
+  let label = connected ? "配置已写入" : "未配置";
+  if (disabledHook) {
+    label = "已停用";
+  } else if (needsUpdate) {
+    label = "待更新";
+  }
+
+  return {
+    connected,
+    disabledHook,
+    showDisconnect: connected || managed,
+    showConnect: !(connected || disabledHook),
+    label,
+    needsUpdate,
+  };
+}
+
 function IntegrationRow({
   busy,
   confirmPending,
@@ -158,7 +198,14 @@ function IntegrationRow({
   status?: IntegrationStatus;
   upgradePending: boolean;
 }) {
-  const connected = status?.connected ?? false;
+  const {
+    connected,
+    disabledHook,
+    showDisconnect,
+    showConnect,
+    label,
+    needsUpdate,
+  } = integrationState(integration.id, status);
   return (
     <Card className="integration-card">
       <div
@@ -178,16 +225,17 @@ function IntegrationRow({
           </div>
           <div className="integration-actions">
             <StatusTag tone={connected ? "success" : "warning"}>
-              {connected ? "配置已写入" : "未配置"}
+              {label}
             </StatusTag>
-            {connected ? (
+            {showDisconnect ? (
               <ActionButton
                 busy={busy}
                 onClick={() => onDisconnect(integration)}
               >
                 <Unplug size={16} /> 断开
               </ActionButton>
-            ) : (
+            ) : null}
+            {showConnect ? (
               <ActionButton
                 busy={busy}
                 disabled={disabled}
@@ -195,12 +243,20 @@ function IntegrationRow({
                 tone="primary"
               >
                 <PlugZap size={16} />
-                {connectButtonLabel(busy, confirmPending, upgradePending)}
+                {needsUpdate && !busy
+                  ? "更新配置"
+                  : connectButtonLabel(busy, confirmPending, upgradePending)}
               </ActionButton>
-            )}
+            ) : null}
           </div>
         </div>
         <p>{integration.description}</p>
+        {disabledHook ? (
+          <p>
+            已保留你的停用设置。请在 Antigravity 中重新启用
+            ai-light，再刷新接入页。
+          </p>
+        ) : null}
         {confirmPending ? (
           <InlineAlert
             title={`将通过 npm ${upgradePending ? "升级" : "安装"} @ai-light/adapter`}
@@ -319,15 +375,15 @@ export function IntegrationsPage() {
       const status = await api.getToolchainStatus(true);
       setToolchain(status);
       setToolchainError(null);
-      if (
+      const needsExternalAdapter =
         status.state === "adapter_missing" ||
-        status.state === "adapter_incompatible"
-      ) {
+        status.state === "adapter_incompatible";
+      if (needsExternalAdapter && integration.id !== "antigravity") {
         // Adapter 缺失或不兼容：确认后由 install_integration 安装明确兼容版本。
         setConfirmingTool(integration.id);
         return;
       }
-      if (status.state !== "ready") {
+      if (status.state !== "ready" && !needsExternalAdapter) {
         // Node/npm 未就绪：停止连接，恢复卡已内联展示（§8.2.5）
         notify({
           tone: "error",
@@ -504,8 +560,8 @@ export function IntegrationsPage() {
         <div>
           <strong>连接过程不会覆盖你的其他 Hook</strong>
           <p>
-            AI-Light 会安装独立
-            Adapter、备份现有配置，并且只管理自己添加的条目。
+            AI-Light 只管理自己添加的条目，修改前会备份已有配置。 Antigravity
+            使用内置组件，其他工具使用独立安装的 Adapter。
           </p>
         </div>
       </Card>

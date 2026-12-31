@@ -1,6 +1,6 @@
 # 接入 AI 编程工具
 
-AI Light 当前面向最终用户提供 Claude Code、Codex、Qoder、TraeCode 和 WorkBuddy 的接入。AI Light 完成配置写入后，部分工具还需要在自己的设置中放行 Hook；随后用一次真实任务确认状态已经开始同步。
+AI Light 当前面向最终用户提供 [Google Antigravity](./antigravity.md)、Claude Code、Codex、Qoder、TraeCode 和 WorkBuddy 的接入。AI Light 完成配置写入后，部分工具还需要在自己的设置中放行 Hook；随后用一次真实任务确认状态已经开始同步。
 
 ## 开始之前
 
@@ -9,15 +9,19 @@ AI Light 当前面向最终用户提供 Claude Code、Codex、Qoder、TraeCode �
 - 目标 AI 编程工具已经安装；
 - AI Light 应用正在运行；
 - 电脑已安装 Node.js 和 npm；
-- 首次安装配套组件时可以访问 npm 软件源。
+- 除内置的 Antigravity 组件外，首次安装其他组件时可以访问 npm 软件源。
 
 “接入”页面会先检查运行环境。AI Light 需要 Node.js 20 或更高版本、可执行的 npm，以及 AI-Light Adapter。检查结果会显示在“运行环境”卡片中；环境未就绪时，卡片会给出安装、升级、选择文件或恢复自动检测的操作。
 
-如果 Adapter 尚未安装或版本不兼容，点击工具卡片的“连接”后，AI Light 会先显示确认安装或升级的提示。确认后才会通过 npm 安装或升级，并继续写入该工具的 Hook。安装过程不提升权限，也不修改系统 PATH。
+Google Antigravity 使用随应用提供的适配器。对于其他工具，如果 Adapter 尚未安装或版本不兼容，点击工具卡片的“连接”后，AI Light 会先显示确认安装或升级的提示。确认后才会通过 npm 安装或升级，并继续写入该工具的 Hook。安装过程不提升权限，也不修改系统 PATH。
 
 如果 Node.js、npm 或 Adapter 路径无法自动找到，可以展开运行环境详情，选择实际的可执行文件。选择的是文件而不是文件夹：Windows 上的 Node.js 通常是 `node.exe`，npm 可选 `npm.cmd` 或 `npm-cli.js`。完成修复后选择“重新检测”。
 
 检查或恢复操作失败时，运行环境卡会保留上一次检测结果并显示错误；可以重新检测，或复制诊断信息用于排查。
+
+## 连接 Google Antigravity
+
+在「接入」点击 Google Antigravity 的「连接」，重新打开客户端并发起本机任务。CLI 可在 `/hooks` 确认，IDE 可在「… → Customizations → Hooks」检查。请按 [安装、逐项实测与无损回退](./antigravity.md) 验证多轮对话、提问和正常结束。
 
 ## 连接 Claude Code
 
@@ -100,7 +104,7 @@ AI Light 会安装或调用配套组件，并在目标工具的配置中加入�
 
 1. 发起真实任务；
 2. “状态”页面变为“工作中”；
-3. 请求授权或输入时变为“等你回复”；
+3. 支持相应事件的客户端请求授权或输入时变为“等你回复”。Antigravity 只识别 `ask_question` 提问。
 4. 任务结束时变为“已完成”或“出错了”；
 5. 已连接的实体状态灯同步变化。
 

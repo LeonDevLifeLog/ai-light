@@ -2,8 +2,8 @@
 
 | 项目 | 内容 |
 |---|---|
-| 文档版本 | V1.52 |
-| 文档状态 | 生效。含 USB 运行状态与故障反馈（2026-11-21） |
+| 文档版本 | V1.54 |
+| 文档状态 | 生效。含 Google Antigravity 接入（2026-12-31） |
 | 范围 | L5 展示层所有用户可感知的交互 |
 | 上游 | [docs/specs/ui-design.md](./ui-design.md)、[docs/specs/ipc-contract.md](./ipc-contract.md)、[docs/specs/theme-format.md](./theme-format.md) |
 | 配套原型 | [docs/design/ui-preview.html](../design/ui-preview.html) |
@@ -20,7 +20,7 @@
 |---|---|---|
 | `/` | 状态总览 | 默认打开，看当前业务状态 / 设备 / 主题 |
 | `/devices` | 设备管理 | 连接 / 断开灯牌 |
-| `/integrations` | 接入外部工具 | 配置 Claude Code / Codex / Qoder / TraeCode / WorkBuddy 等的 hook |
+| `/integrations` | 接入外部工具 | 配置 Google Antigravity / Claude Code / Codex / Qoder / TraeCode / WorkBuddy 的 Hook |
 | `/themes` | 主题中心 | 浏览 / 切换 / 编辑主题 |
 | `/preview` | 试听 | 模拟业务状态；连接设备后试听实际灯光与声音 |
 | `/settings` | 设置 | 显示（外观模式 / 灯组朝向 / 当前主题）+ 系统（开机自启 / 外部运行环境 / API 接口文档） |
@@ -161,17 +161,20 @@ USB 卡显示供电方式、固件和硬件版本。选择 [读取硬件状态] 
 
 ## 5. 接入外部工具（`/integrations`）
 
-### 5.1 5 个客户端卡
+### 5.1 六张客户端卡
 
 | 客户端 | 状态 tag（默认） | 配置文件 | 接入方式 |
 |---|---|---|---|
 | Claude Code | 配置已写入 / 未配置 | `~/.claude/settings.json` | Node Adapter command hook |
 | Codex | 配置已写入 / 未配置 | `~/.codex/hooks.json` | Node Adapter command hook；notify 仅作后续兼容降级 |
+| Google Antigravity | 配置已写入 / 未配置 / 已停用 / 待更新 | `~/.gemini/config/hooks.json` | App、CLI 和 IDE 共用全局定义，使用内置 Adapter |
 | Qoder | 配置已写入 / 未配置 | `~/.qoder/settings.json` / `~/.qoder-cn/settings.json` | Node Adapter command hook；按已存在发行版管理，两者并存则同时接入 |
 | TraeCode | 配置已写入 / 未配置 | `~/.trae-cn/hooks.json` | Node Adapter command hook；使用 TraeCode 原生全局 Hook，不依赖 Claude Hook 导入 |
 | WorkBuddy | 配置已写入 / 未配置 | `~/.workbuddy/settings.json` | Node Adapter command hook；协议兼容 CodeBuddy，配置命名空间独立 |
 
 ### 5.2 操作
+
+Antigravity 在 Node.js 和 npm 检测通过后直接使用内置组件。已停用时保留用户选择并提示在客户端启用，命令失效或不完整时可选择「更新配置」或「断开」。其他客户端的操作如下。
 
 客户端卡只包含一个上下文主动作：未连接时 [连接]，已连接时 [断开]。连接前先检查运行环境（ToolchainService 强制复验）：就绪时直接写入托管 Hook；Adapter 缺失或版本不兼容时按钮分别进入「确认并安装」/「确认并升级」态，并内联展示操作说明（目标包 `@ai-light/adapter`、使用已检测的 Node.js 与 npm、不提权不改 PATH），用户确认后才执行兼容版本安装；Node/npm 未就绪时停止连接，由运行环境恢复卡提供手动选择路径或重新检测。断开只删除 AI-Light 托管 Hook。按钮执行时进入 loading（文案「正在检查运行环境」）并禁止重复触发，结果通过 Toast 反馈。
 
@@ -206,6 +209,8 @@ WorkBuddy 只使用其明确支持的 `SessionStart`、`UserPromptSubmit`、`Pre
 Qoder 桌面端与 CLI 使用兼容 Hooks；国际版配置位于 `~/.qoder/settings.json`，国内版位于 `~/.qoder-cn/settings.json`。AI-Light 只管理已存在的发行版目录，两者并存则同时接入，均不存在时默认创建国际版路径；全部目标完整才显示配置已写入。AI-Light 映射任务开始/结束、用户提交、权限与信息请求、停止及停止失败等确定性生命周期事件；单个工具失败保持工作态，`StopFailure` 才进入出错态，子智能体事件不抢占主任务灯效。Qoder 不要求用户开启其他设置或执行额外配置操作；连接后直接用真实低风险任务验证 Runtime 已加载配置。
 
 TraeCode 使用其原生 schema v1 全局 Hook：`SessionStart` 同步空闲，`UserPromptSubmit` / `PostToolUse` 同步工作，提问及权限、文档审阅、浏览器交互通知同步等待，`Stop` / `idle_prompt` 同步完成。配置写入后必须引导用户前往「TraeCode 设置 → Hooks」手动开启全局 Hook；不要求开启“导入 CLAUDE 中的 Hooks 配置”。默认 Agent（`solo_agent`）与自定义 Agent（`custom`）都是顶层任务且都会携带 `agent_id`；在 TraeCode 提供可靠的嵌套标记前，`agent_id` 不作为其子智能体过滤依据。其他客户端仍按 `agent_id` 过滤子智能体事件。协议未提供可靠失败事件，因此不推断 `ERROR`。若选择沙箱运行，沙箱必须允许执行已检测的 Node.js 与 Adapter 路径。
+
+Antigravity 仅在模型调用序号为数字 `0` 时可跨会话接管。后续调用可延续当前会话或在无主时开始。提问、答复和结束仅对持有者生效。同一 ID 跨轮迟到的结束可能误报，人工重放已复现，真实宿主未证实。`ask_question` 表示等待，授权弹窗没有对应的独立事件。正常完成后按主题驻留并进入等待。取消、错误和限额不会触发成功提示。见 [KAD-25](./architecture.md) 及[按事件实测](../user-guide/antigravity.md)。
 
 ### 5.4 配置生效流程
 
@@ -745,7 +750,7 @@ Dialog 打开，默认 [简单] + [空闲 [tab]] 选中
 |---|---|---|
 | Dashboard | （无可交互元素，焦点默认 body） | — |
 | Devices | 重新查找 → 扫描结果 [连接] × N | Cmd/Ctrl+R = 重新查找 |
-| Integrations | 运行环境 [重新检测] → [查看详情] → 恢复动作（按状态出现）→ Claude Code/Codex/WorkBuddy [连接或断开] | — |
+| Integrations | 运行环境 [重新检测] → [查看详情] → 恢复动作（按状态出现）→ 六张工具卡 [连接、更新配置或断开] | — |
 | Themes | 编辑当前主题 → 导入新主题 → 主题卡 [使用此主题] → 用户主题 [删除] | Cmd/Ctrl+I = 导入；Esc = 关闭删除确认 |
 | Preview | 5 标准按钮 → 自定义输入 → [触发] → 最近 N → [全部重置] | `1`~`5` = 标准状态；`0` = 全部重置 |
 | Settings | 按视觉顺序 Tab | Esc 关闭 Dialog |
@@ -765,6 +770,8 @@ Dialog 打开，默认 [简单] + [空闲 [tab]] 选中
 
 | 版本 | 日期 | 变更 |
 |---|---|---|
+| V1.54 | 2026-12-31 | 对齐报告。§5 明确首次调用和跨轮限制。与配套契约复核事件、错误码、蓝牙结果码、主题字段和决策编号均通过。 |
+| V1.53 | 2026-12-31 | 对齐报告。§5 补充 Antigravity 配置、状态和更新，A.8 对齐卡片操作。已核对 §3 与 IPC §5 的事件、§4.1 与 IPC §4 的错误码、§4.2 与蓝牙 V0.4 §3.6 的结果码、§6 至 §8 的主题字段，以及 ADR 和 KAD 引用。 |
 | V1.52 | 2026-11-21 | 对齐报告。§2.1 和 §4 补齐 USB 独立发现、蜂鸣读回与故障恢复，A.3 引用组件契约的设备卡视觉态。已核对 §3 IPC 事件、§4.1 错误码、§4.2 蓝牙结果码、§6～§8 主题字段和 ADR/KAD 引用。 |
 | V1.51 | 2026-11-21 | 对齐报告。§2.1、§3.3、§4 同步 USB 发现、会话、状态读回与恢复，复核组件契约 §3 IPC 事件、§4.1 错误码、§4.2 蓝牙结果码、§6～§8 主题字段及 ADR/KAD 引用。 |
 | V1.50 | 2026-11-21 | 对齐报告。§4.2 与 A.4 校准蓝牙握手顺序、已实现步骤和手动连接失败反馈。已核对组件契约 §3 IPC 事件、§4.1 错误码、§4.2 蓝牙结果码、§6～§8 主题字段及 ADR/KAD 引用。 |

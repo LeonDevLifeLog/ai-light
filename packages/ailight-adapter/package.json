@@ -1,7 +1,7 @@
 {
   "name": "@ai-light/adapter",
-  "version": "0.1.7",
-  "description": "Claude Code, Codex, Qoder, TraeCode, and WorkBuddy adapter for AI-Light",
+  "version": "0.1.8",
+  "description": "Google Antigravity, Claude Code, Codex, Qoder, TraeCode, and WorkBuddy adapter for AI-Light",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/LeonDevLifeLog/ai-light.git",
@@ -18,6 +18,10 @@
   "files": [
     "dist/adapters.d.ts",
     "dist/adapters.js",
+    "dist/antigravity-config.d.ts",
+    "dist/antigravity-config.js",
+    "dist/antigravity.d.ts",
+    "dist/antigravity.js",
     "dist/cli.d.ts",
     "dist/cli.js",
     "dist/integrations.d.ts",
@@ -31,7 +35,7 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "check": "tsc -p tsconfig.json --noEmit",
-    "test": "pnpm build && node --test dist/**/*.test.js"
+    "test": "pnpm build && node --test dist/*.test.js"
   },
   "devDependencies": {
     "@types/node": "^25.4.0",

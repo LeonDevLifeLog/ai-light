@@ -1,4 +1,12 @@
-export type ToolId = "claude-code" | "codex" | "qoder" | "trae" | "workbuddy";
+import { antigravity } from "./antigravity.js";
+
+export type ToolId =
+  | "antigravity"
+  | "claude-code"
+  | "codex"
+  | "qoder"
+  | "trae"
+  | "workbuddy";
 
 export interface NormalizedEvent {
   meta: Record<string, unknown>;
@@ -53,6 +61,9 @@ export function translate(tool: ToolId, input: unknown): NormalizedEvent[] {
   const payload = asObject(input);
   if (!payload) {
     return [];
+  }
+  if (tool === "antigravity") {
+    return antigravity.translate(payload);
   }
 
   const hookEvent = stringField(

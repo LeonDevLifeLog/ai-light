@@ -9,6 +9,7 @@
 //! - ToolchainStore：toolchain.json 原子读写（store）
 //! - ProcessRunner：所有安装/升级/Adapter 管理命令（runner）
 
+pub(crate) mod bundled;
 pub mod discovery;
 pub mod model;
 pub mod runner;
@@ -168,6 +169,21 @@ impl ToolchainService {
             return Err(ToolchainError::Resolution(Box::new(status)));
         }
         Ok(chain)
+    }
+
+    pub async fn for_integration(
+        &self,
+        tool: &str,
+        require_adapter: bool,
+    ) -> Result<Arc<ResolvedToolchain>, ToolchainError> {
+        if tool != "antigravity" {
+            return self.resolved_for_write(require_adapter).await;
+        }
+        let chain = self.resolved_for_write(false).await?;
+        tauri::async_runtime::spawn_blocking(move || bundled::for_antigravity(chain))
+            .await
+            .map_err(|error| ToolchainError::Io(error.to_string()))?
+            .map_err(ToolchainError::Io)
     }
 
     /// 设置用户 override（设计方案 §5.2 / §7：返回字段级验证错误）。

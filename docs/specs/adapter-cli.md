@@ -2,9 +2,9 @@
 
 | 项目 | 内容 |
 |---|---|
-| 文档版本 | V1.2 |
+| 文档版本 | V1.3 |
 | 文档状态 | Claude Code / Codex / WorkBuddy 已实现；Qoder 自 Adapter 0.1.5、TraeCode 自 Adapter 0.1.6 起支持，待实机验收 |
-| 适用范围 | Claude Code、Codex、Qoder、TraeCode、WorkBuddy |
+| 适用范围 | Google Antigravity、Claude Code、Codex、Qoder、TraeCode、WorkBuddy |
 | CLI 技术栈 | Node.js 20+ / TypeScript / ESM |
 | npm 包 | `@ai-light/adapter` |
 | CLI 命令 | `ailight-adapter` |
@@ -396,7 +396,7 @@ CLI 内部使用：
 
 ```ts
 export interface NormalizedEvent {
-  source: "claude-code" | "codex" | "qoder" | "trae" | "workbuddy" | string;
+  source: "antigravity" | "claude-code" | "codex" | "qoder" | "trae" | "workbuddy" | string;
   state: "IDLE" | "WORKING" | "WAITING" | "SUCCESS" | "ERROR" | string;
   session?: string;
   timestamp: number;
@@ -435,7 +435,7 @@ ailight-adapter hook qoder
 ```
 
 - stdin：一个工具原始 Hook JSON。
-- stdout：默认必须为空。
+- stdout：默认必须为空。Antigravity 的原生 Hook 要求 JSON。已识别的 `Stop` 返回 `{"decision":"stop"}`，其他输入返回 `{}`。
 - stderr：仅在显式 debug 模式下输出脱敏诊断。
 - 退出码：上报成功、忽略事件和可恢复失败均为 `0`。
 
@@ -727,6 +727,17 @@ Qoder 桌面端与 Qoder CLI 使用兼容的 Hooks 结构；国际版使用 `~/.
 
 ---
 
+### 11.7 Google Antigravity Adapter
+
+桌面版 0.7.0 内置 Adapter 0.1.8 的独立 ESM，接入命令使用 `node <绝对脚本路径> hook antigravity --managed-by ai-light --schema 1`。检测、安装、修复、卸载和翻译仍使用相同 CLI 命令及 `antigravity` 工具名。外部 npm 版本不参与这一接入。
+
+- 只管理 `~/.gemini/config/hooks.json` 中的 `ai-light` 定义，保留 `enabled: false`、其他定义和共享组中不属于本组件的命令。未带完整命令标记的同名定义禁止覆盖。
+- `PreInvocation` 与 `Stop` 对应直接处理器数组。`PreToolUse` 和 `PostToolUse` 对应 `matcher: "ask_question"` 的处理器组。命令按操作系统安全引用绝对路径。原生协议使用驼峰字段。
+- `PreInvocation` 仅在 `invocationNum` 为数字 `0` 时携带 `meta.sessionPolicy = claim`，其他编号或缺号携带 `resume`。其余配对事件携带 `current`。会话 ID 取 `conversationId` 的 SHA-256 摘要。有效根会话才可更新状态。缺少根 ID 的旧端只能按会话 ID 区分。
+- 仅此接入在安装、修复、卸载前校验原始 UTF-8 字节和 JSON 往返一致性。仅规范化字符串转义及空白。发现重复键、数字精度风险或其他不确定改写时，返回 `ANTIGRAVITY_CONFIG_UNSAFE_TO_REWRITE`，不写入任何文件。空文件按 JSON 解析失败处理。
+- 仅此接入在备份阶段失败时返回 `ANTIGRAVITY_BACKUP_FAILED` 并中止写入。新建、临时写入、替换或清理失败时返回 `ANTIGRAVITY_CONFIG_WRITE_FAILED`，需先核对目标文件。两个错误均单独返回固定提示，不暴露系统路径。
+- 超时、无效输入、应用不在线时，`hook antigravity` 退出码为 0，仍按上面的事件约定返回中性 JSON。上报时不传递对话记录、工具参数、提示词、模型结果或错误正文。详见[逐事件规则和验证](../user-guide/antigravity.md)。
+
 ## 12. 桌面端集成体验
 
 ### 12.1 主流程
@@ -736,6 +747,7 @@ Qoder 桌面端与 Qoder CLI 使用兼容的 Hooks 结构；国际版使用 `~/.
 ```text
 Claude Code  [连接]
 Codex        [连接]
+Antigravity  [连接]
 Qoder        [连接]
 WorkBuddy    [连接]
 ```
@@ -1093,6 +1105,7 @@ Codex：
 - [ADR-0001：接入层设计决策](../decisions/ADR-0001-接入层设计决策.md)
 - [Claude Code Hooks Reference](https://code.claude.com/docs/en/hooks)
 - [Codex Configuration Reference](https://learn.chatgpt.com/docs/config-file/config-reference)
+- [Google Antigravity 原生 Hooks](https://antigravity.google/docs/hooks/)
 - [Qoder Hooks](https://docs.qoder.com/qoder/hooks)
 - [Qoder CLI Hooks Reference](https://docs.qoder.com/cli/hooks-reference)
 - [Apple：Protecting user data with App Sandbox](https://developer.apple.com/documentation/security/protecting-user-data-with-app-sandbox)

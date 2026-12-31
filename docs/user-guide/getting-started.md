@@ -43,22 +43,22 @@
 ## 4. 连接一个 AI 编程工具
 
 1. 在左侧选择“接入”。
-2. 在 Claude Code、Codex、Qoder、TraeCode 或 WorkBuddy 卡片中选择“连接”。
+2. 在 Google Antigravity、Claude Code、Codex、Qoder、TraeCode 或 WorkBuddy 卡片中选择“连接”。
 3. 等待按钮执行完成。
 4. 卡片显示“配置已写入”即表示 AI Light 已完成配置文件写入。
 5. 按卡片展开的“下一步”完成目标工具侧设置：Codex 需要在“设置 → Hooks”中信任新 Hook，TraeCode 需要在“设置 → Hooks”中开启全局 Hook；Qoder 无需其他操作。Claude Code 通常也无需额外设置。
 
-首次连接时，AI Light 可能需要通过 npm 安装配套组件。电脑必须能运行 Node.js 和 npm，并能访问 npm 软件源。AI Light 会合并必要配置，不覆盖其他 Hook。
+电脑须能运行 Node.js 20+ 和 npm。[Google Antigravity](./antigravity.md) 已内置适配器。其他工具首次连接时，AI Light 可能需要访问 npm 软件源安装配套组件。AI Light 会合并必要配置，不覆盖其他 Hook。
 
 如果出现 npm 或配套组件错误，请查看[AI 编程工具无法连接](./troubleshooting.md#ai-编程工具无法连接)。
 
 ## 5. 完成第一次真实亮灯
 
 1. 保持 AI Light 应用运行。窗口可以关闭，应用仍会驻留系统托盘。
-2. 启动刚刚连接的 Claude Code、Codex、Qoder、TraeCode 或 WorkBuddy。
+2. 启动刚刚连接的 Google Antigravity、Claude Code、Codex、Qoder、TraeCode 或 WorkBuddy。
 3. 发起一个真实任务。
 4. 返回 AI Light 的“状态”页面，确认状态变为“工作中”。
-5. 当工具请求确认或授权时，状态应变为“等你回复”。
+5. 工具上报等待输入时，状态应变为“等你回复”。仅显示授权弹窗时，Antigravity 不发送独立事件。
 6. 任务结束后，状态应变为“已完成”或“出错了”。
 
 主题会改变具体颜色、动画和声音，所以请以状态文字和整体状态变化为准，不要只用某一种颜色判断是否成功。

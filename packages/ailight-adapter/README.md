@@ -2,6 +2,10 @@
 
 Node.js adapter for connecting Claude Code, Codex, Qoder, TraeCode, and WorkBuddy hooks to the AI-Light desktop application.
 
+## Google Antigravity
+
+AI-Light 桌面版 0.7.0 随包提供基于此源码的内置组件，直接在接入页连接即可。全局 npm 发行线独立，下面的安装命令不保证包含 Antigravity。参见[配置、验证与卸载](https://github.com/LeonDevLifeLog/ai-light/blob/main/docs/user-guide/antigravity.md)。
+
 ## Requirements
 
 - Node.js 20 or later

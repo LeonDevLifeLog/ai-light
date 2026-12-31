@@ -305,6 +305,19 @@
 
 ---
 
+### KAD-24 Antigravity 的原生 Hook、内置接入组件和会话归属
+
+- **接入层**。由 Adapter 的 `AntigravityHooks` 管理全局命名配置，`AntigravityAdapter` 转换原生事件。Core 不识别任何外部工具的 JSON 结构。
+- **分发**。延续 ADR-0006 的 Node、npm 检测与受控执行。Antigravity 使用同源 Adapter 单文件，随桌面应用发布。Vite 在桌面构建时生成并独立运行脚本测试，Rust 将文件嵌入可执行程序。应用在专用目录中原子更新脚本，避免依赖 AppImage 的临时挂载路径。全局 npm Adapter 的兼容范围和其他接入不变。
+- **会话**。在 KAD-13 的最近活动规则下，支持明确标注新活动和配对回调。新模型调用用 `claim` 交接归属，提问、答复与结束用 `current` 校验归属。校验与状态写入共用仲裁锁，未标注的客户端维持原行为。完成驻留沿用 KAD-21。
+- **验证**。见[事件与实测步骤](../user-guide/antigravity.md)、`tests/bundled-adapter.test.mjs` 和 `hook_server.rs` 的跨会话场景队列测试。
+
+### KAD-25 Antigravity 仅首次模型调用可跨会话接管
+
+对 KAD-24 的会话规则作进一步限定。仅 `PreInvocation` 的 `invocationNum` 严格等于数字 `0` 时使用 `claim`。后续调用、缺号和无效编号使用 `resume`，允许持有者续行或在尚无来源时开始工作。配对回调仍用 `current`。不满足归属条件的事件不得下发场景或刷新计时。旧工具策略不变。
+
+同一会话没有已知的跨轮唯一配对键。人工乱序重放已复现上一轮的 `Stop` 可能提前结束新一轮，真实宿主未证实。组件等待本次 HTTP 响应或超时，不在后台重发，不用时间窗猜测轮次。
+
 ## 4. 不确定性清单（open questions）
 
 | # | 不确定项 | 关联 | 处置 |

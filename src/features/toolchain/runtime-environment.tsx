@@ -356,7 +356,8 @@ function RuntimeRecovery({
     return (
       <InlineAlert title={copy.label} tone="info">
         <p>
-          请点击下方任一工具卡的“连接”，再确认
+          Google Antigravity
+          已内置接入组件，可直接连接。其他工具请点击“连接”，再确认
           {state === "adapter_missing" ? "安装" : "升级"}接入组件。AI-Light
           将使用兼容版本，完成后连接该工具。
         </p>
@@ -515,9 +516,8 @@ function AdapterIntroduction() {
         </a>
       </div>
       <p>
-        AI-Light 通过这个 npm 程序包配置客户端的
-        Hook（事件回调），将任务状态上报给本机 AI-Light，再由 AI-Light
-        驱动状态灯。
+        AI-Light 通过接入组件配置客户端的 Hook（事件回调），将任务状态上报给本机
+        AI-Light，再由 AI-Light 驱动状态灯。
       </p>
       <ol aria-label="任务状态传递流程" className="adapter-intro__flow">
         {["AI 客户端", "接入组件", "本机 AI-Light", "状态灯"].map(
@@ -531,7 +531,8 @@ function AdapterIntroduction() {
       </ol>
       <p className="adapter-intro__requirement">
         运行需要 <strong>Node.js 20+ 和 npm</strong>
-        ；首次连接且组件未就绪时，会提示你确认安装或升级兼容版本。
+        。Google Antigravity 使用随应用提供的组件，其他工具按需确认安装或升级
+        npm 组件。
       </p>
       {linkError ? (
         <p className="adapter-intro__error" role="alert">

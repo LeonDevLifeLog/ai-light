@@ -136,6 +136,14 @@ export interface AppError {
   message: string;
 }
 
+export type IntegrationTool =
+  | "antigravity"
+  | "claude-code"
+  | "codex"
+  | "qoder"
+  | "trae"
+  | "workbuddy";
+
 export interface IntegrationStatus {
   connected: boolean;
   managedCount: number;
@@ -466,22 +474,16 @@ export const api = {
     isTauri()
       ? call<AppConfig>("update_config", { patch })
       : { ...mockConfig, ...patch },
-  getIntegrationStatus: async (
-    tool: "claude-code" | "codex" | "qoder" | "trae" | "workbuddy"
-  ) =>
+  getIntegrationStatus: async (tool: IntegrationTool) =>
     isTauri()
       ? call<IntegrationStatus>("get_integration_status", { tool })
       : { connected: false, managedCount: 0, path: "" },
-  installIntegration: (
-    tool: "claude-code" | "codex" | "qoder" | "trae" | "workbuddy"
-  ) =>
+  installIntegration: (tool: IntegrationTool) =>
     call<{ changed: boolean; path: string; paths?: string[] }>(
       "install_integration",
       { tool }
     ),
-  uninstallIntegration: (
-    tool: "claude-code" | "codex" | "qoder" | "trae" | "workbuddy"
-  ) =>
+  uninstallIntegration: (tool: IntegrationTool) =>
     call<{ changed: boolean; path: string; paths?: string[] }>(
       "uninstall_integration",
       { tool }
