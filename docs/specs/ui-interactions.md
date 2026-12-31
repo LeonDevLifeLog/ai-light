@@ -2,7 +2,7 @@
 
 | 项目 | 内容 |
 |---|---|
-| 文档版本 | V1.53 |
+| 文档版本 | V1.54 |
 | 文档状态 | 生效。含 Google Antigravity 接入（2026-12-31） |
 | 范围 | L5 展示层所有用户可感知的交互 |
 | 上游 | [docs/specs/ui-design.md](./ui-design.md)、[docs/specs/ipc-contract.md](./ipc-contract.md)、[docs/specs/theme-format.md](./theme-format.md) |
@@ -210,7 +210,7 @@ Qoder 桌面端与 CLI 使用兼容 Hooks；国际版配置位于 `~/.qoder/sett
 
 TraeCode 使用其原生 schema v1 全局 Hook：`SessionStart` 同步空闲，`UserPromptSubmit` / `PostToolUse` 同步工作，提问及权限、文档审阅、浏览器交互通知同步等待，`Stop` / `idle_prompt` 同步完成。配置写入后必须引导用户前往「TraeCode 设置 → Hooks」手动开启全局 Hook；不要求开启“导入 CLAUDE 中的 Hooks 配置”。默认 Agent（`solo_agent`）与自定义 Agent（`custom`）都是顶层任务且都会携带 `agent_id`；在 TraeCode 提供可靠的嵌套标记前，`agent_id` 不作为其子智能体过滤依据。其他客户端仍按 `agent_id` 过滤子智能体事件。协议未提供可靠失败事件，因此不推断 `ERROR`。若选择沙箱运行，沙箱必须允许执行已检测的 Node.js 与 Adapter 路径。
 
-Antigravity 在模型调用前接管当前会话。提问、答复和结束仅对该会话生效。`ask_question` 表示等待，授权弹窗没有对应的独立事件。正常完成后按主题驻留并进入等待。取消、错误和限额不会触发成功提示。见 [KAD-24](./architecture.md) 及[按事件实测](../user-guide/antigravity.md)。
+Antigravity 仅在模型调用序号为数字 `0` 时可跨会话接管。后续调用可延续当前会话或在无主时开始。提问、答复和结束仅对持有者生效。同一 ID 跨轮迟到的结束可能误报，人工重放已复现，真实宿主未证实。`ask_question` 表示等待，授权弹窗没有对应的独立事件。正常完成后按主题驻留并进入等待。取消、错误和限额不会触发成功提示。见 [KAD-25](./architecture.md) 及[按事件实测](../user-guide/antigravity.md)。
 
 ### 5.4 配置生效流程
 
@@ -770,6 +770,7 @@ Dialog 打开，默认 [简单] + [空闲 [tab]] 选中
 
 | 版本 | 日期 | 变更 |
 |---|---|---|
+| V1.54 | 2026-12-31 | 对齐报告。§5 明确首次调用和跨轮限制。与配套契约复核事件、错误码、蓝牙结果码、主题字段和决策编号均通过。 |
 | V1.53 | 2026-12-31 | 对齐报告。§5 补充 Antigravity 配置、状态和更新，A.8 对齐卡片操作。已核对 §3 与 IPC §5 的事件、§4.1 与 IPC §4 的错误码、§4.2 与蓝牙 V0.4 §3.6 的结果码、§6 至 §8 的主题字段，以及 ADR 和 KAD 引用。 |
 | V1.52 | 2026-11-21 | 对齐报告。§2.1 和 §4 补齐 USB 独立发现、蜂鸣读回与故障恢复，A.3 引用组件契约的设备卡视觉态。已核对 §3 IPC 事件、§4.1 错误码、§4.2 蓝牙结果码、§6～§8 主题字段和 ADR/KAD 引用。 |
 | V1.51 | 2026-11-21 | 对齐报告。§2.1、§3.3、§4 同步 USB 发现、会话、状态读回与恢复，复核组件契约 §3 IPC 事件、§4.1 错误码、§4.2 蓝牙结果码、§6～§8 主题字段及 ADR/KAD 引用。 |

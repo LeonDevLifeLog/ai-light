@@ -258,6 +258,24 @@ fn dev_output_to_value(stdout: &[u8], exit_code: Option<i32>) -> CmdResult<serde
             "CONFIG_NOT_REGULAR_FILE" => "Hook 配置不是普通文件，请检查链接或文件类型",
             other => other,
         };
+        if let Some(code) = value
+            .pointer("/error/code")
+            .and_then(|item| item.as_str())
+            .filter(|code| {
+                matches!(
+                    *code,
+                    "ANTIGRAVITY_CONFIG_UNSAFE_TO_REWRITE"
+                        | "ANTIGRAVITY_BACKUP_FAILED"
+                        | "ANTIGRAVITY_CONFIG_WRITE_FAILED"
+                )
+            })
+        {
+            return Err(err_with_details(
+                "ADAPTER_COMMAND_FAILED",
+                message,
+                serde_json::json!({"adapterCode": code}),
+            ));
+        }
         return Err(err("ADAPTER_COMMAND_FAILED", message));
     }
     Ok(value
@@ -1564,6 +1582,23 @@ fn persist_active_theme(app: &AppHandle, name: &str) -> CmdResult<()> {
 #[cfg(test)]
 mod tests {
     use super::{prepare_theme_export, valid_integration_tool, valid_theme_name};
+
+    #[test]
+    fn antigravity_configuration_errors_retain_their_public_stage() {
+        for code in [
+            "ANTIGRAVITY_CONFIG_UNSAFE_TO_REWRITE",
+            "ANTIGRAVITY_BACKUP_FAILED",
+            "ANTIGRAVITY_CONFIG_WRITE_FAILED",
+        ] {
+            let output =
+                serde_json::json!({"ok":false,"error":{"code":code,"message":"配置操作失败"}});
+            let error =
+                super::dev_output_to_value(output.to_string().as_bytes(), Some(1)).unwrap_err();
+            assert_eq!(error.code, "ADAPTER_COMMAND_FAILED");
+            assert_eq!(error.message, "配置操作失败");
+            assert_eq!(error.details.unwrap()["adapterCode"], code);
+        }
+    }
 
     #[test]
     fn integration_tool_allowlist_includes_supported_tools() {

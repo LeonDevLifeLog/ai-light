@@ -1,7 +1,28 @@
 import { isDeepStrictEqual } from "node:util";
 
+const FILE_ERROR_MESSAGES = {
+  ANTIGRAVITY_CONFIG_UNSAFE_TO_REWRITE:
+    "无法无损保留现有 Antigravity 配置，已取消操作，原文件未更改。请检查文件编码、重复键及数值精度。",
+  ANTIGRAVITY_BACKUP_FAILED:
+    "无法备份 Antigravity 配置，原配置未更改。请检查备份目录是否被文件占用或缺少写入权限后重试。",
+  ANTIGRAVITY_CONFIG_WRITE_FAILED:
+    "未能保存 Antigravity 配置。请检查当前配置和写入权限，必要时从备份恢复。",
+};
+
+export class AntigravityConfigError extends Error {
+  readonly code: keyof typeof FILE_ERROR_MESSAGES;
+
+  constructor(code: keyof typeof FILE_ERROR_MESSAGES) {
+    super(FILE_ERROR_MESSAGES[code]);
+    this.code = code;
+  }
+}
+
 type ObjectValue = Record<string, unknown>;
 type IsManaged = (command: string) => boolean;
+// Applied only after strict JSON parsing. A complete quoted token includes all
+// escaped quotes, backslashes and Unicode escapes. The other tokens are whitespace.
+const STRINGS_OR_WHITESPACE = /"(?:[^"\\]|\\.)*"|[ \r\n\t]+/g;
 const NAME = "ai-light";
 const EVENTS = ["PreInvocation", "PreToolUse", "PostToolUse", "Stop"];
 
@@ -19,6 +40,33 @@ export class AntigravityHooks {
 
   constructor(isManaged: IsManaged) {
     this.isManaged = isManaged;
+  }
+
+  // Node 20 cannot provide the original numeric spelling to a JSON reviver.
+  // Compare the original stream with a serialization, normalizing only layout
+  // and string escapes. A duplicate property or rounded number cannot disappear
+  // unnoticed. Reject ambiguous rewrites before creating backups or directories.
+  static parseForWrite(bytes: Buffer): unknown {
+    const text = bytes.toString("utf8");
+    if (!Buffer.from(text, "utf8").equals(bytes)) {
+      throw new AntigravityConfigError("ANTIGRAVITY_CONFIG_UNSAFE_TO_REWRITE");
+    }
+    const parsed = JSON.parse(text) as unknown;
+    const normalized = text.replace(STRINGS_OR_WHITESPACE, (token) =>
+      token.startsWith('"') ? JSON.stringify(JSON.parse(token)) : ""
+    );
+    const serialized = JSON.stringify(parsed, (_key, value: unknown) => {
+      if (Number.isInteger(value) && !Number.isSafeInteger(value)) {
+        throw new AntigravityConfigError(
+          "ANTIGRAVITY_CONFIG_UNSAFE_TO_REWRITE"
+        );
+      }
+      return value;
+    });
+    if (serialized !== normalized) {
+      throw new AntigravityConfigError("ANTIGRAVITY_CONFIG_UNSAFE_TO_REWRITE");
+    }
+    return parsed;
   }
 
   private owns(handler: unknown): boolean {

@@ -3,6 +3,7 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { type ToolId, translate } from "./adapters.js";
+import { AntigravityConfigError } from "./antigravity-config.js";
 import { detect, install, uninstall } from "./integrations.js";
 import {
   aiLightHome,
@@ -138,8 +139,9 @@ main()
       error instanceof Error && !(error instanceof SyntaxError)
         ? error.message
         : "INVALID_INPUT";
+    const code = error instanceof AntigravityConfigError ? error.code : message;
     process.stdout.write(
-      `${JSON.stringify({ error: { code: message, message }, ok: false })}\n`
+      `${JSON.stringify({ error: { code, message }, ok: false })}\n`
     );
     process.exitCode = 1;
   })

@@ -733,7 +733,9 @@ Qoder 桌面端与 Qoder CLI 使用兼容的 Hooks 结构；国际版使用 `~/.
 
 - 只管理 `~/.gemini/config/hooks.json` 中的 `ai-light` 定义，保留 `enabled: false`、其他定义和共享组中不属于本组件的命令。未带完整命令标记的同名定义禁止覆盖。
 - `PreInvocation` 与 `Stop` 对应直接处理器数组。`PreToolUse` 和 `PostToolUse` 对应 `matcher: "ask_question"` 的处理器组。命令按操作系统安全引用绝对路径。原生协议使用驼峰字段。
-- 新的模型调用携带 `meta.sessionPolicy = claim`。其余配对事件携带 `current`。会话 ID 取 `conversationId` 的 SHA-256 摘要。有效根会话才可更新状态。缺少根 ID 的旧端只能按会话 ID 区分。
+- `PreInvocation` 仅在 `invocationNum` 为数字 `0` 时携带 `meta.sessionPolicy = claim`，其他编号或缺号携带 `resume`。其余配对事件携带 `current`。会话 ID 取 `conversationId` 的 SHA-256 摘要。有效根会话才可更新状态。缺少根 ID 的旧端只能按会话 ID 区分。
+- 仅此接入在安装、修复、卸载前校验原始 UTF-8 字节和 JSON 往返一致性。仅规范化字符串转义及空白。发现重复键、数字精度风险或其他不确定改写时，返回 `ANTIGRAVITY_CONFIG_UNSAFE_TO_REWRITE`，不写入任何文件。空文件按 JSON 解析失败处理。
+- 仅此接入在备份阶段失败时返回 `ANTIGRAVITY_BACKUP_FAILED` 并中止写入。新建、临时写入、替换或清理失败时返回 `ANTIGRAVITY_CONFIG_WRITE_FAILED`，需先核对目标文件。两个错误均单独返回固定提示，不暴露系统路径。
 - 超时、无效输入、应用不在线时，`hook antigravity` 退出码为 0，仍按上面的事件约定返回中性 JSON。上报时不传递对话记录、工具参数、提示词、模型结果或错误正文。详见[逐事件规则和验证](../user-guide/antigravity.md)。
 
 ## 12. 桌面端集成体验

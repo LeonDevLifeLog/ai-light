@@ -44,7 +44,9 @@ const original = {
 const common = { conversationId: "test-main", rootConversationId: "test-main" };
 
 function fixture(t) {
-  const home = mkdtempSync(join(tmpdir(), "AI Light (测试) & adapter's "));
+  const home = mkdtempSync(
+    join(tmpdir(), "AI Light (测试) & adapter's %PATH% ! $HOME ")
+  );
   t.after(() => rmSync(home, { force: true, recursive: true }));
   const desktop = join(home, ".ailight");
   const config = join(home, ".gemini", "config", "hooks.json");
@@ -63,6 +65,15 @@ function fixture(t) {
     const result = spawnSync(
       process.execPath,
       [
+        ...(options.fault
+          ? [
+              "--import",
+              new URL(
+                "../tests/fixtures/antigravity-file-fault.mjs",
+                import.meta.url
+              ).href,
+            ]
+          : []),
         options.script ?? script,
         command,
         "antigravity",
@@ -71,7 +82,9 @@ function fixture(t) {
       {
         cwd: home,
         encoding: "utf8",
-        env,
+        env: options.fault
+          ? { ...env, AILIGHT_TEST_FAULT: options.fault }
+          : env,
         input: options.input ?? "",
         timeout: 5000,
       }
@@ -82,6 +95,14 @@ function fixture(t) {
       result.stderr || result.stdout
     );
     assert.equal(result.stderr, "");
+    if (options.expectedError) {
+      // Exact stdout also excludes absolute paths, escaped Windows usernames,
+      // configuration contents, extra log lines, causes and stack traces.
+      assert.equal(
+        result.stdout,
+        `${JSON.stringify({ error: options.expectedError, ok: false })}\n`
+      );
+    }
     return JSON.parse(result.stdout);
   };
   const load = () => JSON.parse(readFileSync(config, "utf8"));
@@ -184,6 +205,150 @@ test("disabled definitions, shared groups, damaged JSON and name collisions surv
   });
 });
 
+const unsafeError = {
+  code: "ANTIGRAVITY_CONFIG_UNSAFE_TO_REWRITE",
+  message:
+    "无法无损保留现有 Antigravity 配置，已取消操作，原文件未更改。请检查文件编码、重复键及数值精度。",
+};
+
+test("unsafe third-party bytes cannot be rewritten on install, repair or independent uninstall", (t) => {
+  const { config, desktop, run } = fixture(t);
+  run("install");
+  const installed = readFileSync(config, "utf8").trim().slice(1, -1);
+  const unsafe = [
+    '{"opaqueId":9007199254740993}',
+    '[{"nested":[9007199254740992]}]',
+    "1e400",
+    "1e-400",
+    "1.0",
+    "1e0",
+    "-0",
+    "0.12345678901234567890123",
+    '{"key":1,"key":2}',
+    '{"nested":[{"key":1,"\\u006bey":2}]}',
+    Buffer.concat([Buffer.from('"bad'), Buffer.of(255), Buffer.from('"')]),
+  ];
+  for (const command of ["install", "uninstall", "repair"]) {
+    for (const value of unsafe) {
+      const prefix = command === "install" ? "{" : `{${installed},`;
+      const bytes = Buffer.concat([
+        Buffer.from(`${prefix}"PRIVATE_CONFIG":`),
+        Buffer.from(value),
+        Buffer.from("}"),
+      ]);
+      writeFileSync(config, bytes);
+      run(command, { status: 1, expectedError: unsafeError });
+      assert.deepEqual(readFileSync(config), bytes);
+      assert.deepEqual(readdirSync(dirname(config)), ["hooks.json"]);
+      assert.throws(() => readdirSync(join(desktop, "backups")), {
+        code: "ENOENT",
+      });
+    }
+  }
+  writeFileSync(config, "");
+  assert.equal(run("install", { status: 1 }).error.code, "CONFIG_PARSE_FAILED");
+  assert.equal(readFileSync(config).length, 0);
+});
+
+test("legal escaped text, safe numbers and later third-party changes survive", (t) => {
+  const { config, load, run, save } = fixture(t);
+  const prior = {
+    enabled: false,
+    opaqueId: "9007199254740993",
+    nested: [{ key: 9_007_199_254_740_991 }, { key: 0.5 }],
+    Stop: [{ command: 'echo "one: 1e400" \\ { }' }, { command: "echo �" }],
+  };
+  writeFileSync(
+    config,
+    JSON.stringify({ other: prior }).replace("one", "\\u006fne")
+  );
+  assert.equal(run("install").data.changed, true);
+  assert.equal(run("install").data.changed, false);
+  assert.deepEqual(load().other, prior);
+  const edited = load();
+  edited.other.Stop.splice(1, 0, { command: "later" });
+  edited.other.nested[0].key = 1;
+  edited.extra = { enabled: false, Stop: [{ command: "different" }] };
+  save(edited);
+  assert.equal(run("uninstall").data.changed, true);
+  assert.deepEqual(load(), { other: edited.other, extra: edited.extra });
+});
+
+const backupError = {
+  code: "ANTIGRAVITY_BACKUP_FAILED",
+  message:
+    "无法备份 Antigravity 配置，原配置未更改。请检查备份目录是否被文件占用或缺少写入权限后重试。",
+};
+const writeError = {
+  code: "ANTIGRAVITY_CONFIG_WRITE_FAILED",
+  message:
+    "未能保存 Antigravity 配置。请检查当前配置和写入权限，必要时从备份恢复。",
+};
+
+for (const command of ["install", "uninstall"]) {
+  test(`${command} distinguishes backup and configuration failures without leaking paths`, (t) => {
+    const { config, desktop, load, run, save } = fixture(t);
+    run("install");
+    const foreign = { command: "PRIVATE_CONFIG" };
+    const managed = load()["ai-light"];
+    managed.enabled = false;
+    managed.Stop = [foreign];
+    save({ ...original, "ai-light": managed });
+    const before = readFileSync(config, "utf8");
+    const backups = join(desktop, "backups");
+    const directory = join(backups, "config");
+    const unchanged = () => {
+      assert.equal(readFileSync(config, "utf8"), before);
+      assert.deepEqual(readdirSync(dirname(config)), ["hooks.json"]);
+    };
+    writeFileSync(backups, "occupied");
+    run(command, { status: 1, expectedError: backupError });
+    unchanged();
+    assert.equal(readFileSync(backups, "utf8"), "occupied");
+    rmSync(backups);
+    run(command, { status: 1, fault: "backup", expectedError: backupError });
+    unchanged();
+    assert.deepEqual(readdirSync(directory), []);
+    for (const fault of ["temporary", "replace"]) {
+      run(command, { status: 1, fault, expectedError: writeError });
+      unchanged();
+    }
+    assert.equal(readdirSync(directory).length, 2);
+    for (const name of readdirSync(directory)) {
+      assert.equal(readFileSync(join(directory, name), "utf8"), before);
+    }
+    assert.equal(run(command).data.changed, true);
+    const after = load();
+    assert.equal(after["ai-light"].enabled, false);
+    assert.deepEqual(after["ai-light"].Stop[0], foreign);
+    for (const key of Object.keys(original)) {
+      assert.deepEqual(after[key], original[key]);
+    }
+    assert.equal(
+      run("detect").data.managedCount,
+      command === "install" ? 4 : 0
+    );
+  });
+}
+
+test("a new configuration and post-replacement cleanup have distinct outcomes", (t) => {
+  const { config, desktop, run } = fixture(t);
+  rmSync(dirname(config), { recursive: true });
+  run("install", { status: 1, fault: "directory", expectedError: writeError });
+  assert.throws(() => readFileSync(config), { code: "ENOENT" });
+  run("install", { status: 1, fault: "temporary", expectedError: writeError });
+  assert.throws(() => readFileSync(config), { code: "ENOENT" });
+  assert.throws(() => readdirSync(join(desktop, "backups")), {
+    code: "ENOENT",
+  });
+  run("install", { status: 1, fault: "cleanup", expectedError: writeError });
+  assert.equal(run("detect").data.managedCount, 4);
+  assert.equal(run("install").data.changed, false);
+  run("uninstall", { status: 1, fault: "cleanup", expectedError: writeError });
+  assert.equal(run("detect").data.managedCount, 0);
+  assert.equal(run("uninstall").data.changed, false);
+});
+
 test("generated shell commands deliver redacted events and neutral responses", async (t) => {
   const { desktop, fire, load, run } = fixture(t);
   run("install");
@@ -199,6 +364,7 @@ test("generated shell commands deliver redacted events and neutral responses", a
     assert.equal(group[key][0].hooks[0].timeout, 2);
   }
   const received = [];
+  let acknowledged = 0;
   const server = createServer((request, response) => {
     let body = "";
     request.on("data", (chunk) => {
@@ -210,7 +376,10 @@ test("generated shell commands deliver redacted events and neutral responses", a
         body: JSON.parse(body),
         url: request.url,
       });
-      response.end("{}");
+      setTimeout(() => {
+        acknowledged += 1;
+        response.end("{}");
+      }, 35);
     });
   });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -251,6 +420,7 @@ test("generated shell commands deliver redacted events and neutral responses", a
       lastUserInput: secret,
       cwd: secret,
     });
+    assert.equal(acknowledged, received.length);
     const message = received.at(-1);
     assert.equal(message?.body.state, state);
     assert.equal(message.auth, "Bearer isolated");
@@ -272,6 +442,15 @@ test("generated shell commands deliver redacted events and neutral responses", a
     terminationReason: "NO_TOOL_CALL",
   });
   assert.equal(received.length, cases.length);
+  for (const invocationNum of [1, 2, "0", false, -1, undefined]) {
+    await fire(group.PreInvocation[0].command, {
+      ...common,
+      hookEventName: "PreInvocation",
+      invocationNum,
+    });
+    assert.equal(received.at(-1).body.meta.sessionPolicy, "resume");
+  }
+  assert.equal(acknowledged, cases.length + 6);
 });
 
 test("the Hook does not follow redirects or hold up the agent on a stalled service", async (t) => {

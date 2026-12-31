@@ -17,7 +17,10 @@ test("native Antigravity hooks track every turn, including questions", () => {
     const active = event("PreInvocation", { invocationNum });
     assert.equal(active?.state, "WORKING");
     assert.equal(active?.source, "antigravity");
-    assert.equal(active?.meta.sessionPolicy, "claim");
+    assert.equal(
+      active?.meta.sessionPolicy,
+      invocationNum === 0 ? "claim" : "resume"
+    );
     assert.ok(active?.session);
     assert.notEqual(active.session, conversationId);
     assert.equal(event("PreToolUse", ask)?.state, "WAITING");
@@ -40,6 +43,40 @@ test("native Antigravity hooks track every turn, including questions", () => {
   assert.equal(event("PermissionRequest"), undefined);
   assert.equal(event("UserPromptSubmit"), undefined);
   assert.equal(event("SessionEnd"), undefined);
+});
+
+test("only a numeric first invocation can take the light from a different session", () => {
+  assert.equal(
+    event("PreInvocation", { invocationNum: 0 })?.meta.sessionPolicy,
+    "claim"
+  );
+  for (const invocationNum of [
+    1,
+    2,
+    -1,
+    0.5,
+    "0",
+    false,
+    null,
+    undefined,
+    [],
+    {},
+  ]) {
+    const next = event("PreInvocation", { invocationNum });
+    assert.equal(next?.state, "WORKING");
+    assert.equal(next?.meta.sessionPolicy, "resume");
+  }
+  assert.equal(event("PreInvocation")?.meta.sessionPolicy, "resume");
+  assert.equal(
+    event("PreInvocation", { conversationId: "child", invocationNum: 0 }),
+    undefined
+  );
+  for (const hook of ["PreToolUse", "PostToolUse", "Stop"]) {
+    assert.equal(
+      event(hook, { ...ask, ...stop, invocationNum: 0 })?.meta.sessionPolicy,
+      "current"
+    );
+  }
 });
 
 test("Antigravity only reports unambiguous foreground completion", () => {

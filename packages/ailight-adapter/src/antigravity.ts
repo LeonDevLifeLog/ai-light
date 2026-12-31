@@ -30,8 +30,7 @@ class AntigravityAdapter {
       {
         meta: {
           hookEvent: hookEventName,
-          sessionPolicy:
-            hookEventName === "PreInvocation" ? "claim" : "current",
+          sessionPolicy: this.sessionPolicy(input),
         },
         session: createHash("sha256").update(conversationId).digest("hex"),
         source: "antigravity",
@@ -39,6 +38,15 @@ class AntigravityAdapter {
         timestamp: Date.now(),
       },
     ];
+  }
+
+  private sessionPolicy({ hookEventName, invocationNum }: Input) {
+    if (hookEventName !== "PreInvocation") {
+      return "current";
+    }
+    // Only a numeric first invocation may take over another conversation.
+    // Missing or malformed numbers may still resume the owner or an idle app.
+    return invocationNum === 0 ? "claim" : "resume";
   }
 
   private state(input: Input): State | undefined {

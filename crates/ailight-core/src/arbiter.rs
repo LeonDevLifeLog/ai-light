@@ -80,6 +80,8 @@ pub enum ApplyOutcome {
 pub enum SessionPolicy {
     Latest,
     Claim,
+    /// 首次接入可在无主时开始工作，已有归属时不得抢占。
+    Resume,
     Current,
 }
 
@@ -120,8 +122,15 @@ impl Arbiter {
         self.event_count += 1;
         let same_source = self.current.source.as_deref() == Some(ev.source.as_str());
         let same_session = same_source && self.current.session == ev.session;
-        if (policy != SessionPolicy::Latest && ev.session.as_deref().is_none_or(str::is_empty))
-            || (policy == SessionPolicy::Current && !same_session)
+        let permitted = match policy {
+            SessionPolicy::Latest | SessionPolicy::Claim => true,
+            SessionPolicy::Resume => {
+                same_session || (self.current.source.is_none() && ev.state == ST_WORKING)
+            }
+            SessionPolicy::Current => same_session,
+        };
+        if !permitted
+            || (policy != SessionPolicy::Latest && ev.session.as_deref().is_none_or(str::is_empty))
         {
             return ApplyOutcome::NoChange(self.current.clone());
         }

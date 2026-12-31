@@ -255,7 +255,7 @@ pub struct HookRequest {
     #[schema(example = 1724040000000_u64, minimum = 0)]
     #[serde(default)]
     pub ts: Option<u64>,
-    /// 可选元数据。sessionPolicy 为 claim 时交接会话，current 时仅更新当前来源和会话。
+    /// 可选元数据。sessionPolicy 为 claim 时交接会话，current 仅更新当前来源和会话，resume 还允许无主时开始工作。
     #[schema(value_type = Object, example = json!({"detail": "running tests", "progress": 60}))]
     #[serde(default)]
     pub meta: Option<serde_json::Map<String, serde_json::Value>>,
@@ -452,6 +452,7 @@ async fn hook_handler(
         .and_then(|value| value.as_str())
     {
         Some("claim") => SessionPolicy::Claim,
+        Some("resume") => SessionPolicy::Resume,
         Some("current") => SessionPolicy::Current,
         _ => SessionPolicy::Latest,
     };
@@ -669,18 +670,32 @@ mod tests {
         let mut scenes = shared.outbound_rx();
         let app = router(shared.clone());
         for (session, policy, state, applied) in [
+            // 没有持有者时，配对事件不能自行接管，正在运行的模型调用可以。
             ("A", "current", "SUCCESS", false),
+            ("A", "current", "WAITING", false),
+            ("A", "current", "WORKING", false),
+            ("", "resume", "WORKING", false),
+            ("C", "resume", "WORKING", true),
             ("A", "claim", "WORKING", true),
             ("A", "claim", "WORKING", false),
             ("B", "claim", "WORKING", true),
-            ("A", "current", "WAITING", false),
-            ("A", "current", "SUCCESS", false),
-            ("A", "current", "ERROR", false),
             ("B", "current", "WAITING", true),
+            // A 的后续模型调用、工具回调和各类 Stop 均不能覆盖 B 的提问。
+            ("A", "resume", "WORKING", false),
+            ("A", "resume", "WORKING", false),
+            ("A", "current", "WAITING", false),
+            ("A", "current", "WORKING", false),
+            ("A", "current", "SUCCESS", false),
             ("A", "current", "IDLE", false),
+            ("A", "current", "ERROR", false),
             ("B", "current", "WORKING", true),
             ("B", "current", "SUCCESS", true),
+            // 下一轮即使没有重新编号，当前持有者仍可工作。
+            ("B", "resume", "WORKING", true),
+            ("B", "current", "SUCCESS", true),
+            ("A", "resume", "WORKING", false),
         ] {
+            let before = shared.arbiter.read().unwrap().current().clone();
             let body = serde_json::json!({
                 "source": "antigravity", "event": "state_change", "session": session,
                 "state": state, "meta": { "sessionPolicy": policy }
@@ -693,20 +708,32 @@ mod tests {
                 let outbound = scenes.try_recv().unwrap();
                 assert_eq!(outbound.state, state);
                 assert_eq!(outbound.scene, engine::compile_current(&shared).unwrap());
+                if state == "SUCCESS" {
+                    assert!(outbound.scene.buzzer.segments.is_empty());
+                }
                 assert_eq!(
                     shared.arbiter.read().unwrap().current().session.as_deref(),
                     Some(session)
                 );
+            } else {
+                assert_eq!(*shared.arbiter.read().unwrap().current(), before);
             }
             assert!(scenes.try_recv().is_err());
         }
         now.store(5999, Ordering::Relaxed);
+        let late = r#"{"source":"antigravity","event":"state_change","state":"WORKING","session":"A","meta":{"sessionPolicy":"resume"}}"#;
+        let (_, ignored) = post_json(&app, "/hook", late, Some("isolated")).await;
+        assert_eq!(ignored["applied"], false);
+        assert!(scenes.try_recv().is_err());
         assert!(shared.tick().is_none());
         now.store(6000, Ordering::Relaxed);
         assert_eq!(shared.tick().unwrap().state, "WAITING");
         assert_eq!(scenes.try_recv().unwrap().state, "WAITING");
 
-        // 另一工具已接管，迟到的 Stop 不能熄灭它。新一轮 PreInvocation 可再次接管。
+        // A 的真实首次调用可接管。换成其他工具后，同名会话的迟到事件也被拒绝。
+        let first = r#"{"source":"antigravity","event":"state_change","state":"WORKING","session":"A","meta":{"sessionPolicy":"claim"}}"#;
+        let (_, result) = post_json(&app, "/hook", first, Some("isolated")).await;
+        assert_eq!(result["applied"], true);
         assert!(engine::process_event(&shared, "codex", "WORKING", Some("B"), None).unwrap());
         let stop = r#"{"source":"antigravity","event":"state_change","state":"IDLE","session":"B","meta":{"sessionPolicy":"current"}}"#;
         let (_, result) = post_json(&app, "/hook", stop, Some("isolated")).await;

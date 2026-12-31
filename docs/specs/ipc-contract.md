@@ -114,7 +114,7 @@
 
 **接入域与工具链（ADR-0006）**：`get_integration_status` / `install_integration` / `uninstall_integration` 全部经由 ToolchainService 解析的同一份工具链执行（稳定入口 `node + adapter cli.js`，不依赖 PATH 与 `.cmd` shim）。`get_integration_status` 为只读查询可用缓存；Adapter 缺失时返回结构化未连接状态 `{ connected: false, reason: "adapter_missing", toolchainState, toolchainSummary }` 而非错误。成功响应保留主配置 `path`，并可通过 `paths` 返回全部受管配置路径（Qoder 国际版与国内版并存时为两项）。`install_integration` 强制复验；Adapter 缺失时用已选 Node + npm CLI 安装明确兼容版本（不装 `latest`），安装后重新解析。`uninstall_integration` 在 Adapter 不可用时返回 `ADAPTER_NOT_FOUND`（needs_repair 语义），不得误删其他 Hook。
 
-**Antigravity（KAD-24）**。三个接入命令使用同一工具链中的 Node 和内置 `cli.mjs`，不调用 npm 安装。检测可刷新 AI-Light 私有脚本缓存，不写 Antigravity 的配置。`managedCount` 表示本次识别的托管处理器数。停用时返回 `connected: false` 和 `reason: "disabled"`，命令或路径需更新时仍可断开。无效配置和同名冲突沿用 `ADAPTER_COMMAND_FAILED`。
+**Antigravity（KAD-24）**。三个接入命令使用同一工具链中的 Node 和内置 `cli.mjs`，不调用 npm 安装。检测可刷新 AI-Light 私有脚本缓存，不写 Antigravity 的配置。`managedCount` 表示本次识别的托管处理器数。停用时返回 `connected: false` 和 `reason: "disabled"`，命令或路径需更新时仍可断开。无效配置和同名冲突沿用 `ADAPTER_COMMAND_FAILED`。若无法无损改写、备份失败或保存失败，`details.adapterCode` 分别为 `ANTIGRAVITY_CONFIG_UNSAFE_TO_REWRITE`、`ANTIGRAVITY_BACKUP_FAILED` 或 `ANTIGRAVITY_CONFIG_WRITE_FAILED`，接入页展示对应的固定提示。
 
 ### 2.6 工具链域（ADR-0006）
 

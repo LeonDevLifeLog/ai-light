@@ -12,7 +12,10 @@ import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import type { ToolId } from "./adapters.js";
-import { AntigravityHooks } from "./antigravity-config.js";
+import {
+  AntigravityConfigError,
+  AntigravityHooks,
+} from "./antigravity-config.js";
 import { aiLightHome } from "./runtime.js";
 
 interface HookHandler {
@@ -247,9 +250,15 @@ function managedHandler(tool: ToolId, invocation: string[]): HookHandler {
   };
 }
 
-async function loadConfig(path: string): Promise<ToolConfig> {
+async function loadConfig(
+  path: string,
+  writeTool?: ToolId
+): Promise<ToolConfig> {
   try {
-    const value = JSON.parse(await readFile(path, "utf8")) as unknown;
+    const value: unknown =
+      writeTool === "antigravity"
+        ? AntigravityHooks.parseForWrite(await readFile(path))
+        : JSON.parse(await readFile(path, "utf8"));
     if (!value || typeof value !== "object" || Array.isArray(value)) {
       throw new Error("CONFIG_PARSE_FAILED");
     }
@@ -257,6 +266,9 @@ async function loadConfig(path: string): Promise<ToolConfig> {
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") {
       return {};
+    }
+    if (error instanceof AntigravityConfigError) {
+      throw error;
     }
     throw new Error("CONFIG_PARSE_FAILED", { cause: error });
   }
@@ -301,24 +313,48 @@ function withManaged(config: ToolConfig, tool: ToolId, cliScript: string) {
   return { ...clean, ...(tool === "trae" ? { version: 1 } : {}), hooks };
 }
 
-async function persist(path: string, current: unknown, next: unknown) {
+// File system errors include absolute paths. Only this integration exposes
+// stage-specific public errors. Preserve the other tools' error contracts.
+async function configFileOperation<T>(
+  tool: ToolId,
+  code: AntigravityConfigError["code"],
+  operation: () => Promise<T>
+) {
+  try {
+    return await operation();
+  } catch (error) {
+    if (tool === "antigravity") {
+      throw new AntigravityConfigError(code);
+    }
+    throw error;
+  }
+}
+
+async function persist(
+  tool: ToolId,
+  path: string,
+  current: unknown,
+  next: unknown
+) {
   if (isDeepStrictEqual(current, next)) {
     return;
   }
-  await mkdir(dirname(path), { mode: 0o700, recursive: true });
+  const save = <T>(operation: () => Promise<T>) =>
+    configFileOperation(tool, "ANTIGRAVITY_CONFIG_WRITE_FAILED", operation);
+  await save(() => mkdir(dirname(path), { mode: 0o700, recursive: true }));
   const id = randomUUID();
   const temporary = `${path}.${id}.tmp`;
-  try {
-    const info = await lstat(path).catch((error: NodeJS.ErrnoException) => {
-      if (error.code === "ENOENT") {
-        return undefined;
-      }
-      throw error;
-    });
-    if (info && !info.isFile()) {
-      throw new Error("CONFIG_NOT_REGULAR_FILE");
+  const info = await lstat(path).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === "ENOENT") {
+      return undefined;
     }
-    if (info) {
+    throw error;
+  });
+  if (info && !info.isFile()) {
+    throw new Error("CONFIG_NOT_REGULAR_FILE");
+  }
+  if (info) {
+    await configFileOperation(tool, "ANTIGRAVITY_BACKUP_FAILED", async () => {
       const backupDir = join(aiLightHome(), "backups", basename(dirname(path)));
       await mkdir(backupDir, { mode: 0o700, recursive: true });
       const backup = join(backupDir, `${Date.now()}-${id}-${basename(path)}`);
@@ -326,23 +362,27 @@ async function persist(path: string, current: unknown, next: unknown) {
         flag: "wx",
         mode: 0o600,
       });
-    }
-    await writeFile(temporary, `${JSON.stringify(next, null, 2)}\n`, {
-      flag: "wx",
-      mode: 0o600,
     });
-    if (!isDeepStrictEqual(current, await loadConfig(path))) {
+  }
+  try {
+    await save(() =>
+      writeFile(temporary, `${JSON.stringify(next, null, 2)}\n`, {
+        flag: "wx",
+        mode: 0o600,
+      })
+    );
+    if (!isDeepStrictEqual(current, await loadConfig(path, tool))) {
       throw new Error("CONFIG_CHANGED");
     }
-    await rename(temporary, path);
+    await save(() => rename(temporary, path));
   } finally {
-    await rm(temporary, { force: true });
+    await save(() => rm(temporary, { force: true }));
   }
 }
 
 export async function detect(tool: ToolId, cliScript?: string) {
   const paths = await configPaths(tool);
-  const configs = await Promise.all(paths.map(loadConfig));
+  const configs = await Promise.all(paths.map((path) => loadConfig(path)));
   if (tool === "antigravity") {
     return {
       ...antigravityHooks.detect(
@@ -376,11 +416,13 @@ export async function install(
   dryRun: boolean
 ) {
   const paths = await configPaths(tool);
-  const current = await Promise.all(paths.map(loadConfig));
+  const current = await Promise.all(
+    paths.map((path) => loadConfig(path, tool))
+  );
   const next = current.map((config) => withManaged(config, tool, cliScript));
   if (!dryRun) {
     for (const [index, path] of paths.entries()) {
-      await persist(path, current[index], next[index]);
+      await persist(tool, path, current[index], next[index]);
     }
   }
   return {
@@ -392,7 +434,9 @@ export async function install(
 
 export async function uninstall(tool: ToolId, dryRun: boolean) {
   const paths = await configPaths(tool);
-  const current = await Promise.all(paths.map(loadConfig));
+  const current = await Promise.all(
+    paths.map((path) => loadConfig(path, tool))
+  );
   const next = current.map((config) =>
     tool === "antigravity"
       ? antigravityHooks.uninstall(config)
@@ -400,7 +444,7 @@ export async function uninstall(tool: ToolId, dryRun: boolean) {
   );
   if (!dryRun) {
     for (const [index, path] of paths.entries()) {
-      await persist(path, current[index], next[index]);
+      await persist(tool, path, current[index], next[index]);
     }
   }
   return {
